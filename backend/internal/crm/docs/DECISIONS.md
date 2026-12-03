@@ -2140,3 +2140,7 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.
   Idempotent. Refused (D-06) when `CRM_APP_ENV=production`.
+
+## D-192 — Billing on the phone (2026-12-03)
+
+The phone layout has its own Billing screen at the same URL as the desktop (`/crm/w/<code>/settings/billing`): plan cards, who to pay for with Select all, paid-until badges, and a sticky total with Pay through Razorpay (same order and verify calls as the desktop). My CRM → More shows the Billing row whenever the business's menu has Billing (billing enforced). My CRM tiles are now a compact three-across grid.

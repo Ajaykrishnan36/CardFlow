@@ -40,6 +40,7 @@ export function parseRoute(pathname, search = '') {
     if (q.get('card')) return { name: 'card', code, id: q.get('card') };
     return { name: 'cards', code };
   }
+  if (section === 'settings' && parts[4] === 'billing' && parts.length === 5) return { name: 'billing', code };
   if (DESKTOP_ONLY.has(section) || !OBJECT_RE.test(section)) return null;
   if (parts.length === 4) {
     if (q.has('new')) return { name: 'form', code, object: section, prefill: q.get('prefill') || '' };
@@ -72,6 +73,7 @@ export const paths = {
   edit: (code, object, id) => `${w(code)}/${object}/${encodeURIComponent(id)}?edit=1`,
   team: (code) => `${w(code)}/settings/access`,
   businessProfile: (code) => `${w(code)}/settings/business`,
+  billing: (code) => `${w(code)}/settings/billing`,
   businesses: '/crm/businesses',
   browse: '/crm/browse',
   listing: (id) => `/crm/browse/${encodeURIComponent(id)}`,

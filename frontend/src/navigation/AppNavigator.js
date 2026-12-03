@@ -24,6 +24,7 @@ import { SupportTicketsScreen } from '../screens/user/SupportTicketsScreen';
 import { SupportTicketDetailScreen } from '../screens/user/SupportTicketDetailScreen';
 import { CrmHomeScreen } from '../screens/crm/CrmHomeScreen';
 import { CrmModulesScreen } from '../screens/crm/CrmModulesScreen';
+import { BillingScreen } from '../screens/crm/BillingScreen';
 import { RecordListScreen } from '../screens/crm/RecordListScreen';
 import { RecordDetailScreen } from '../screens/crm/RecordDetailScreen';
 import { RecordFormScreen } from '../screens/crm/RecordFormScreen';
@@ -166,7 +167,17 @@ export function AppNavigator() {
             onOpenListing={() => go(paths.myBusiness(code))}
             onOpenTeam={() => go(paths.team(code))}
             onOpenBusinessProfile={() => go(paths.businessProfile(code))}
+            onOpenBilling={() => go(paths.billing(code))}
           />
+        </BusinessGate>
+      );
+      break;
+    case 'billing':
+      tab = 'home';
+      hideTabs = true;
+      screen = (
+        <BusinessGate>
+          <BillingScreen key={route.code} onBack={() => back(menuPath)} />
         </BusinessGate>
       );
       break;

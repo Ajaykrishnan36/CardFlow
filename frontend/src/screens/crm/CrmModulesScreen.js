@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
-import { Search, ChevronDown, X, Store, Settings, Building2 } from 'lucide-react';
-import { colors, spacing, radii, shadows } from '../../theme';
+import { Search, ChevronDown, X, Store, Settings, Building2, CreditCard } from 'lucide-react';
+import { colors, spacing, radii } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi } from '../../services/crmApi';
 import { iconFor, Panel, Row, Loading, SectionTitle, useMobileLayouts } from './ui';
@@ -21,7 +21,7 @@ const GROUP_ORDER = ['Sales', 'Products', 'Sales operations', 'Service', 'Purcha
  * My CRM: everything this person can work with in the open business, grouped like the
  * web sidebar, with one search across leads, contacts, accounts, deals, tasks and cases.
  */
-export function CrmModulesScreen({ onOpenList, onOpenPath, onOpenRecord, onOpenSwitcher, onOpenCards, onOpenListing, onOpenTeam, onOpenBusinessProfile }) {
+export function CrmModulesScreen({ onOpenList, onOpenPath, onOpenRecord, onOpenSwitcher, onOpenCards, onOpenListing, onOpenTeam, onOpenBusinessProfile, onOpenBilling }) {
   const { active, activeCode, navigation, context, has } = useCrm();
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
@@ -118,7 +118,7 @@ export function CrmModulesScreen({ onOpenList, onOpenPath, onOpenRecord, onOpenS
                   return (
                     <TouchableOpacity
                       key={n.key}
-                      style={[styles.module, shadows.sm]}
+                      style={styles.module}
                       activeOpacity={0.8}
                       onPress={() => (object === 'cards' ? onOpenCards() : filtered || ['forecasts', 'approvals', 'campaign-results'].includes(object) ? onOpenPath(n.path) : onOpenList(object))}
                     >
@@ -138,6 +138,7 @@ export function CrmModulesScreen({ onOpenList, onOpenPath, onOpenRecord, onOpenS
             <Row icon={Store} title="My business card & listing" subtitle="Digital card, original card, QR and your directory listing" onPress={onOpenListing} />
             <Row icon={Building2} title="Business profile" subtitle="Name, contact and tax details" onPress={onOpenBusinessProfile} />
             <Row icon={Settings} title="Team, roles & access" subtitle="Add teammates and decide what each role can do" onPress={onOpenTeam} />
+            {has('billing') ? <Row icon={CreditCard} title="Billing" subtitle="Pay for yourself and your team, see who is paid until when" onPress={onOpenBilling} /> : null}
           </Panel>
         </>
       )}
@@ -153,9 +154,10 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bgCard, borderRadius: radii.input, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, marginTop: spacing.md },
   searchInput: { flex: 1, paddingVertical: 11, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  module: { width: '47%', flexGrow: 1, backgroundColor: colors.bgCard, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: spacing.md, minHeight: 84, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  moduleIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', },
-  moduleLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  // Compact three-across tiles: the whole menu fits in a few swipes.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  module: { width: '31.5%', backgroundColor: colors.bgCard, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, paddingVertical: 12, paddingHorizontal: 6, minHeight: 86, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  moduleIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
+  moduleLabel: { fontSize: 12, fontWeight: '600', color: colors.textPrimary, textAlign: 'center', lineHeight: 15 },
   empty: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', paddingVertical: spacing.xxl }
 });
