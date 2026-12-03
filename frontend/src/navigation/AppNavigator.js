@@ -29,6 +29,8 @@ import { RecordDetailScreen } from '../screens/crm/RecordDetailScreen';
 import { RecordFormScreen } from '../screens/crm/RecordFormScreen';
 import { BusinessGate, BusinessSwitcher } from '../screens/crm/BusinessScreens';
 import { WelcomeTour } from '../screens/crm/GettingStarted';
+import { SectionTabs } from '../screens/crm/SectionTabs';
+import { sectionOf, sectionObjects } from '../screens/crm/sections';
 
 /**
  * The phone layout. The address bar is the navigation state (D-104): every screen has a
@@ -39,7 +41,7 @@ import { WelcomeTour } from '../screens/crm/GettingStarted';
  */
 export function AppNavigator() {
   const { isAuthenticated, authReady, savedCards, logout, user } = useAuth();
-  const { status, businesses, activeCode, switchBusiness } = useCrm();
+  const { status, businesses, activeCode, switchBusiness, has } = useCrm();
   const location = useLocation();
   const navigate = useNavigate();
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -136,26 +138,23 @@ export function AppNavigator() {
     );
   }
 
+  // The five footer tabs (D-191): Home, or the first list of a group this person can open.
   const selectTab = (tabId) => {
-    if (tabId === 'user_dashboard') go(code ? paths.home(code) : paths.businesses);
-    else if (tabId === 'user_crm') go(code ? paths.menu(code) : paths.businesses);
-    else if (tabId === 'user_scan') go(paths.scan(code || '-'));
-    else if (tabId === 'user_vault') go(paths.cards(code || '-'));
-    else if (tabId === 'user_search') go(paths.browse);
-    else if (tabId === 'user_my_business') go(paths.myBusiness(code || '-'));
-    else if (tabId === 'user_support') go(paths.support('hub'));
+    if (tabId === 'home' || tabId === 'user_dashboard') return go(code ? paths.home(code) : paths.businesses);
+    const first = sectionObjects(tabId, has)[0];
+    if (first && code) go(paths.list(code, first));
     else if (tabId === 'user_profile') go(paths.profile);
+    else go(code ? paths.menu(code) : paths.businesses);
   };
-
   const homePath = code ? paths.home(code) : paths.businesses;
   const menuPath = code ? paths.menu(code) : paths.businesses;
-  let tab = 'user_dashboard';
+  let tab = 'home';
   let hideTabs = false;
   let screen = null;
 
   switch (route.name) {
     case 'menu':
-      tab = 'user_crm';
+      tab = 'home';
       screen = (
         <BusinessGate>
           <CrmModulesScreen
@@ -171,8 +170,10 @@ export function AppNavigator() {
         </BusinessGate>
       );
       break;
-    case 'list':
-      tab = 'user_crm';
+    case 'list': {
+      tab = sectionOf(route.object) || 'home';
+      const siblings = sectionObjects(sectionOf(route.object), has);
+      const atTab = siblings.includes(route.object) && !route.q && !route.preset;
       screen = (
         <BusinessGate>
           <RecordListScreen
@@ -180,15 +181,17 @@ export function AppNavigator() {
             object={route.object}
             initialQuery={route.q}
             preset={route.preset}
-            onBack={() => back(menuPath)}
+            onBack={atTab ? null : () => back(menuPath)}
             onOpenRecord={openRecord}
             onCreate={(object) => openCreate(object)}
+            tabs={atTab ? <SectionTabs objects={siblings} current={route.object} onPick={(o) => navigate(paths.list(code, o), { replace: true })} /> : null}
           />
         </BusinessGate>
       );
       break;
+    }
     case 'detail':
-      tab = 'user_crm';
+      tab = sectionOf(route.object) || 'home';
       screen = (
         <BusinessGate>
           <RecordDetailScreen
@@ -206,7 +209,7 @@ export function AppNavigator() {
       );
       break;
     case 'form': {
-      tab = 'user_crm';
+      tab = sectionOf(route.object) || 'home';
       hideTabs = true;
       const prefill = memory.current.prefill[route.prefill] || {};
       screen = (
@@ -325,10 +328,11 @@ export function AppNavigator() {
     case 'root':
     case 'home':
     default:
-      tab = 'user_dashboard';
+      tab = 'home';
       screen = (
         <BusinessGate>
           <CrmHomeScreen
+            onOpenSettings={() => go(menuPath)}
             key={route.code || 'home'}
             onOpenProfile={() => go(paths.profile)}
             onOpenSwitcher={() => setSwitcherOpen(true)}

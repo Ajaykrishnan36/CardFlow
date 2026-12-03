@@ -26,7 +26,7 @@ function subtitleOf(row, meta, currency) {
 }
 
 /** One list for every object: search, status filter, paging, pull to refresh, create. */
-export function RecordListScreen({ object, initialQuery = '', preset = null, onBack, onOpenRecord, onCreate }) {
+export function RecordListScreen({ object, initialQuery = '', preset = null, onBack, onOpenRecord, onCreate, tabs = null }) {
   const { activeCode, can, currency } = useCrm();
   const [meta, setMeta] = useState(null);
   const [rows, setRows] = useState([]);
@@ -89,9 +89,11 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.back} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <ArrowLeft size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
+        {onBack ? (
+          <TouchableOpacity onPress={onBack} style={styles.back} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <ArrowLeft size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        ) : null}
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{preset?.label || meta?.labelPlural || humanize(object)}</Text>
           {state === 'ready' ? <Text style={styles.count}>{total} {total === 1 ? 'record' : 'records'}</Text> : null}
@@ -103,6 +105,7 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
         ) : null}
       </View>
 
+      {tabs}
       <View style={styles.search}>
         <Search size={16} color={colors.textMuted} />
         <TextInput style={styles.searchInput} placeholder={`Search ${(meta?.labelPlural || object).toLowerCase()}`} placeholderTextColor={colors.textMuted} value={q} onChangeText={setQ} autoCapitalize="none" />

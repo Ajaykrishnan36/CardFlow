@@ -44,6 +44,7 @@ export const crmApi = {
 
   context: (code) => crm(`${w(code)}/context`),
   summary: (code, params) => crm(`${w(code)}/dashboard/summary${qs(params)}`),
+  work: (code, member) => crm(`${w(code)}/work${qs({ days: 7, member })}`),
 
   meta: (code, object) => crm(`${w(code)}/crm/meta/${object}`),
   list: (code, object, params) => crm(`${w(code)}/crm/${object}${qs(params)}`),

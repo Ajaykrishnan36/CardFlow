@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, TextInput } from 'react-native';
-import { User, ChevronDown, Plus, ScanLine, TrendingUp, TrendingDown, Wallet } from 'lucide-react';
+import { User, ChevronDown, Plus, ScanLine, TrendingUp, TrendingDown, Wallet, Settings } from 'lucide-react';
+import { MyTodayCard, TeamWorkCard } from './WorkCards';
 import { colors, spacing, radii, shadows } from '../../theme';
 import { useAuth } from '../../context/AuthContext';
 import { useCrm } from '../../context/CrmContext';
@@ -39,7 +40,7 @@ function greeting() {
  * /dashboard/summary — nothing here is sample data), quick create, and what needs
  * attention today. The header switches business.
  */
-export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCreate, onOpenRecord, onScan, onStart }) {
+export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCreate, onOpenRecord, onScan, onStart, onOpenSettings }) {
   const { user } = useAuth();
   const { active, activeCode, currency } = useCrm();
   const [range, setRange] = useState('month');
@@ -67,11 +68,15 @@ export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCre
     load();
   }, [load]);
 
+  const [refreshKey, setRefreshKey] = useState(0);
   const refresh = async () => {
     setRefreshing(true);
+    setRefreshKey((k) => k + 1);
     await load();
     setRefreshing(false);
   };
+  // The owner and admins see the business's numbers; everyone else sees their own day (D-191).
+  const isManager = ['SUPER_ADMIN', 'ADMIN'].includes(active?.roleKey || '') || active?.owner === true;
 
   const m = (k) => (data?.metrics?.[k] ?? 0);
   const can = (k) => Boolean(data?.can?.[k]);
@@ -113,6 +118,11 @@ export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCre
           </View>
           <ChevronDown size={16} color={colors.textSecondary} />
         </TouchableOpacity>
+        {onOpenSettings ? (
+          <TouchableOpacity style={styles.avatarBtn} onPress={onOpenSettings} accessibilityLabel="Settings and all modules">
+            <Settings size={18} color={colors.primary} />
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity style={styles.avatarBtn} onPress={onOpenProfile} accessibilityLabel="Open profile">
           <User size={18} color={colors.primary} />
         </TouchableOpacity>
@@ -120,12 +130,27 @@ export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCre
 
       <Text style={styles.greeting}>{greeting()}{firstName && firstName !== 'New' && firstName !== 'CardFlow' ? `, ${firstName}` : ''}</Text>
 
-      {shown('section:start') ? (
+      {/* Team first for admins and managers; everyone sees their own day (D-191). */}
+      <TeamWorkCard code={activeCode} onOpenRecord={onOpenRecord} refreshKey={refreshKey} />
+      <MyTodayCard code={activeCode} onOpenRecord={onOpenRecord} refreshKey={refreshKey} />
+      {!isManager ? null : shown('section:start') ? (
         <View style={{ marginTop: spacing.md }}>
           <GettingStartedCard code={activeCode} onGo={onStart} />
         </View>
       ) : null}
 
+      {!isManager ? (
+        <Panel style={{ marginTop: spacing.md, padding: spacing.md, flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          {QUICK.slice(0, 5).map((q) => (
+            <TouchableOpacity key={q.object} onPress={() => onCreate(q.object)} style={styles.quickStaff} accessibilityLabel={`New ${q.label}`}>
+              <Plus size={14} color={colors.primary} />
+              <Text style={styles.quickStaffText}>{q.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </Panel>
+      ) : null}
+      {isManager ? (
+      <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ranges}>
         {RANGES.map((r) => (
           <Chip key={r.key} label={r.label} active={range === r.key} onPress={() => setRange(r.key)} />
@@ -222,6 +247,8 @@ export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCre
           ) : null}
         </>
       )}
+      </>
+      ) : null}
     </ScrollView>
   );
 }
@@ -230,6 +257,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgMuted },
   content: { padding: spacing.lg, paddingBottom: 40 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  quickStaff: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.pill, backgroundColor: colors.primaryLight },
+  quickStaffText: { fontSize: 13, fontWeight: '600', color: colors.primary },
   bizBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.bgCard, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: 10 },
   bizAvatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   bizAvatarText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },

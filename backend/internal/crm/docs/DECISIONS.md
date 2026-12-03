@@ -2125,6 +2125,17 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
   margin are hidden from sales and delivery; the accountant reads and changes nothing.
 - A product on a quote or order can't be deleted, only discontinued; barcodes are unique.
 
+### D-191: Phone layout around the CRM
+
+- The phone's footer is five CRM tabs: Home, Customers (Leads · Contacts · Accounts), Products
+  (Products · Catalog · Price books · Vehicle stock…), Sales (Opportunities · Test rides · Quotes…)
+  and Service (Assets · Invoices · Cases · Service schedule…). A tab shows only the lists the person
+  has; a switch row at the top moves between them. Scan, My Cards and Browse open from Home and the
+  settings menu instead of the footer.
+- Home: the owner and admins see Team follow-ups (missed and today per person, tap to see the
+  items), My day, and the business numbers. Everyone else sees My day and quick add buttons.
+- Settings (gear on Home) opens the full module menu with team and business profile.
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

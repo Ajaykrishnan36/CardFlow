@@ -1,44 +1,20 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { ScanLine, FolderOpen, Briefcase, Compass, Home } from 'lucide-react';
 import { colors, spacing, shadows } from '../theme';
-import { useAuth } from '../context/AuthContext';
+import { useCrm } from '../context/CrmContext';
+import { SECTIONS, sectionObjects } from '../screens/crm/sections';
 
 export function TabBar({ currentTab, onSelectTab }) {
-  const { role } = useAuth();
-
-  const getTabs = () => {
-    // Home is a first-class destination. Profile is reached from Home — not via Scan.
-    return [
-      { id: 'user_dashboard', label: 'Home', icon: Home },
-      { id: 'user_crm', label: 'My CRM', icon: Briefcase },
-      { id: 'user_scan', label: 'SCAN', icon: ScanLine, isCenter: true },
-      { id: 'user_vault', label: 'My Cards', icon: FolderOpen },
-      { id: 'user_search', label: 'Browse', icon: Compass }
-    ];
-  };
-
-  const tabs = getTabs();
-
+  const { has } = useCrm();
+  // Home, then each group this person has at least one list in (D-191).
+  const tabs = SECTIONS.filter((t) => t.id === 'home' || sectionObjects(t.id, has).length > 0);
   return (
     <View style={styles.tabBar}>
       {tabs.map((tab) => {
         const IconComponent = tab.icon;
         const isActive = currentTab === tab.id;
-
-        if (tab.isCenter) {
-          return (
-            <TouchableOpacity key={tab.id} activeOpacity={0.9} onPress={() => onSelectTab(tab.id)} style={styles.centerWrap}>
-              <View style={[styles.centerButton, shadows.scan]}>
-                <IconComponent size={22} color="#FFFFFF" strokeWidth={2} />
-              </View>
-              <Text style={styles.centerLabel}>SCAN</Text>
-            </TouchableOpacity>
-          );
-        }
-
         return (
-          <TouchableOpacity key={tab.id} activeOpacity={0.7} onPress={() => onSelectTab(tab.id)} style={styles.tabItem}>
+          <TouchableOpacity key={tab.id} activeOpacity={0.7} onPress={() => onSelectTab(tab.id)} style={styles.tabItem} accessibilityRole="tab" accessibilityState={{ selected: isActive }}>
             <IconComponent size={20} color={isActive ? colors.primary : colors.textMuted} strokeWidth={isActive ? 2.2 : 1.75} />
             <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>{tab.label}</Text>
           </TouchableOpacity>
