@@ -2104,6 +2104,13 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
 - **External storage:** with `CRM_FILES_IN_S3=true` and the S3 settings, CRM files go to the
   private bucket encrypted with the CRM key, up to 100 MB each.
 
+### D-189: Team work
+
+- One page (Team work, in every menu) lists each person's pending work: tasks, lead follow-ups,
+  service due, job cards and appointments, split into overdue, today and the next 7 days.
+- Admins (and the owner) see every member with counts and open anyone's list; a manager sees
+  their team; everyone else sees only their own ("My work"). Done items never show.
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

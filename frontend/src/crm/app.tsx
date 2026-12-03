@@ -81,6 +81,7 @@ const AuditPage = lazy(() => import('@crm/features/audit/audit-page').then((m) =
 const CourtDiaryPage = lazy(() => import('@crm/features/legal/court-diary-page').then((m) => ({ default: m.CourtDiaryPage })));
 const WhatsAppSettingsPage = lazy(() => import('@crm/features/whatsapp/whatsapp-settings-page').then((m) => ({ default: m.WhatsAppSettingsPage })));
 const InsuranceReportPage = lazy(() => import('@crm/features/insurance/insurance-report-page').then((m) => ({ default: m.InsuranceReportPage })));
+const TeamWorkPage = lazy(() => import('@crm/features/work/team-work-page').then((m) => ({ default: m.TeamWorkPage })));
 const PortalPage = lazy(() => import('@crm/features/legal/portal-page').then((m) => ({ default: m.PortalPage })));
 const WorkloadPage = lazy(() => import('@crm/features/legal/workload-page').then((m) => ({ default: m.WorkloadPage })));
 const SharedQuotePage = lazy(() => import('@crm/features/insurance/shared-quote-page').then((m) => ({ default: m.SharedQuotePage })));
@@ -230,6 +231,7 @@ function workspaceRoutes(prefix: string) {
               <Route path="menu" element={<Navigate to="../home" relative="path" replace />} />
               <Route path="listing" element={<Navigate to="../settings/business" relative="path" replace />} />
               <Route path="home" element={<WorkspaceDashboardPage />} />
+              <Route path="work" element={<TeamWorkPage />} />
               <Route path="settings/access" element={<WorkspaceAccessPage />} />
               <Route path="settings/billing" element={<BillingPage />} />
               <Route path="settings/business" element={<BusinessProfilePage />} />

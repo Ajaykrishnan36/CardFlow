@@ -33,6 +33,8 @@ func WorkspaceNav(code string, e *Effective, hasSupport bool) []NavItem {
 	nav := []NavItem{}
 	if e.HasCapability(CapDashboard) {
 		nav = append(nav, NavItem{Key: "home", Label: "Dashboard", Path: base + "/home", Icon: "layout-dashboard", Available: true})
+		// Everyone's pending work in one list; admins see the whole team (D-189).
+		nav = append(nav, NavItem{Key: "work", Label: "Team work", Path: base + "/work", Icon: "list-checks", Available: true})
 	}
 	icons := map[string]string{"lead": "user-plus", "account": "briefcase", "contact": "contact"}
 	for _, o := range CatalogObjects() {

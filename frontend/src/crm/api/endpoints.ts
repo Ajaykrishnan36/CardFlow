@@ -1814,6 +1814,13 @@ export const portalApi = {
   }
 };
 
+export interface WorkItem { kind: string; label: string; id: string; title: string; due: string; status: string; overdue: boolean }
+export interface WorkMember { id: string; name: string; role: string; overdue: number; today: number; week: number }
+export interface TeamWork { canSeeTeam: boolean; member: string; today: string; members: WorkMember[]; items: WorkItem[] }
+export const workApi = (code: string) => ({
+  get: (member?: string, days = 7) => api<TeamWork>(`/w/${enc(code)}/work?days=${days}${member ? `&member=${enc(member)}` : ''}`)
+});
+
 export function legalApi(code: string) {
   const base = `/w/${enc(code)}`;
   return {
