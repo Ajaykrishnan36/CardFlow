@@ -98,6 +98,9 @@ func (h *Handler) legalSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec 
 		if op == "create" && matterClosed[m.text("status")] {
 			return nil, refuse("matterId", "This matter is closed. Reopen it before adding a hearing.")
 		}
+		if err := vakalatnamaCheck(m, before, after); err != nil {
+			return nil, err
+		}
 		// A hearing belongs to the matter's owner, so access follows the matter (G11).
 		if op == "create" && m.has("ownerId") && after.text("ownerId") != m.text("ownerId") {
 			if after, err = h.legalSet(ctx, tx, ws, "court_hearings", after, map[string]any{"ownerId": m.text("ownerId")}); err != nil {

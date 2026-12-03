@@ -428,9 +428,10 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxFileBytes+(1<<20))
+	limit := h.fileLimit()
+	r.Body = http.MaxBytesReader(w, r.Body, int64(limit)+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", "Files can be at most 10 MB."))
+		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("Files can be at most %d MB.", limit>>20)))
 		return
 	}
 	file, hdr, err := r.FormFile("file")
@@ -439,13 +440,13 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil || len(data) == 0 {
 		shared.WriteError(w, r, shared.Validation(map[string]string{"file": "That file couldn't be read."}))
 		return
 	}
-	if len(data) > maxFileBytes {
-		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", "Files can be at most 10 MB."))
+	if len(data) > limit {
+		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("Files can be at most %d MB.", limit>>20)))
 		return
 	}
 	ct := http.DetectContentType(data)
@@ -472,7 +473,7 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var used int64
 	_ = h.store.Pool.QueryRow(r.Context(), `SELECT COALESCE(sum(size_bytes), 0) FROM crm.files WHERE workspace_id = $1 AND deleted_at IS NULL`, ws).Scan(&used)
-	if used+int64(len(data)) > maxWorkspaceFileBytes {
+	if h.fileStore == nil && used+int64(len(data)) > maxWorkspaceFileBytes {
 		shared.WriteError(w, r, shared.NewError(http.StatusInsufficientStorage, "storage_full", "This workspace has used its 250 MB of file storage. Delete old files first."))
 		return
 	}
@@ -489,8 +490,12 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 				return shared.Validation(map[string]string{"field": "That field doesn't take files."})
 			}
 		}
-		if err := tx.QueryRow(r.Context(), `INSERT INTO crm.files (workspace_id, object_key, record_id, field_key, name, content_type, size_bytes, data, created_by, doc_type)
-			VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, NULLIF($10, '')) RETURNING id`, ws, spec.Key, id, field, name, ct, len(data), data, a.ID, docType).Scan(&fid); err != nil {
+		inline, key, err := h.putBlob(r.Context(), ws, data, ct)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(r.Context(), `INSERT INTO crm.files (workspace_id, object_key, record_id, field_key, name, content_type, size_bytes, data, created_by, doc_type, storage_key)
+			VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, '')) RETURNING id`, ws, spec.Key, id, field, name, ct, len(data), inline, a.ID, docType, key).Scan(&fid); err != nil {
 			return err
 		}
 		if field != "" {
@@ -555,10 +560,11 @@ func (h *Handler) fileAccess(r *http.Request, need string) (*FileInfo, []byte, *
 	var object string
 	var recordID uuid.UUID
 	var data []byte
+	var storageKey string
 	err = h.store.Pool.QueryRow(r.Context(), `SELECT id::text, name, content_type, size_bytes, COALESCE(field_key, ''), created_at, object_key, record_id,
-		CASE WHEN $3 THEN data ELSE ''::bytea END
+		CASE WHEN $3 THEN data ELSE ''::bytea END, COALESCE(storage_key, '')
 		FROM crm.files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, fid, sc.WS, need == "read").
-		Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.Field, &f.CreatedAt, &object, &recordID, &data)
+		Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.Field, &f.CreatedAt, &object, &recordID, &data, &storageKey)
 	if err != nil {
 		return nil, nil, nil, uuid.Nil, shared.NotFound("file_not_found")
 	}
@@ -572,6 +578,11 @@ func (h *Handler) fileAccess(r *http.Request, need string) (*FileInfo, []byte, *
 		_ = shared.WriteAudit(r.Context(), h.store.Pool, shared.AuditEvent{WorkspaceID: &sc.WS, ActorID: &me, Action: "file.access_denied", EntityType: "file", EntityID: &fileID,
 			After: map[string]any{"object": object, "recordId": recordID.String(), "need": need}, IP: meta.IP, RequestID: meta.RequestID})
 		return nil, nil, nil, uuid.Nil, shared.NotFound("file_not_found")
+	}
+	if need == "read" {
+		if data, err = h.getBlob(r.Context(), data, storageKey); err != nil {
+			return nil, nil, nil, uuid.Nil, err
+		}
 	}
 	return &f, data, spec, recordID, nil
 }

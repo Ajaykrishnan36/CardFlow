@@ -210,6 +210,8 @@ type listParams struct {
 	IDs        []uuid.UUID // only these records (bulk actions on a selection)
 	Limit      int
 	Offset     int
+	// Viewer: hide Restricted clients from this person unless they own them or are on their team (D-188).
+	Viewer uuid.UUID
 }
 
 // whereFor builds the WHERE clause every record query shares: workspace, deleted or
@@ -240,6 +242,14 @@ func whereFor(spec *objectSpec, fields []Field, ws uuid.UUID, p listParams, b *s
 			parts = append(parts, "t.code ILIKE "+like)
 		}
 		where += " AND (" + strings.Join(parts, " OR ") + ")"
+	}
+	if p.Viewer != uuid.Nil && (spec.Key == "accounts" || spec.Key == "contacts") {
+		v := b.arg([]uuid.UUID{p.Viewer})
+		acc := "t.custom"
+		if spec.Key == "contacts" {
+			acc = "(SELECT a.custom FROM crm.accounts a WHERE a.id = t.account_id)"
+		}
+		where += " AND (COALESCE(" + acc + "->>'confidentiality', '') <> 'restricted' OR t.owner_id = ANY(" + v + "::uuid[]) OR " + teamMemberSQL(spec, v) + ")"
 	}
 	if p.Owners != nil {
 		// Own records, those of the roles below, and records whose team the viewer is on (D-123).

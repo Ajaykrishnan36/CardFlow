@@ -654,14 +654,27 @@ func (h *Handler) waSend(ctx context.Context, a *waAccount, by uuid.UUID, peer s
 // with ordinary text. Meta must approve it once per WhatsApp account.
 const waMessageTemplate = "cogniz_message"
 
+// waMessageTemplateTa: the same template in Tamil (D-188).
+const waMessageTemplateTa = "cogniz_message_ta"
+
 func waEnsureTemplates(ctx context.Context, a *waAccount) {
 	if a.WabaID == "" {
 		return
 	}
+	have := map[string]bool{}
 	for _, t := range a.Templates {
-		if t.Name == waMessageTemplate {
-			return
-		}
+		have[t.Name] = true
+	}
+	if !have[waMessageTemplateTa] {
+		_, _ = waCall(ctx, http.MethodPost, a.WabaID+"/message_templates", a.token, map[string]any{
+			"name": waMessageTemplateTa, "language": "ta", "category": "UTILITY",
+			"components": []any{map[string]any{"type": "BODY",
+				"text":    "வணக்கம் {{1}}, {{2}} இடமிருந்து உங்களுக்கு ஒரு புதிய செய்தி:\n\n{{3}}\n\nஉரையாடலைத் தொடர இந்தச் செய்திக்குப் பதிலளிக்கவும்.",
+				"example": map[string]any{"body_text": []any{[]string{"ராஜலட்சுமி", "சக்தி ஹீரோ மோட்டார்ஸ்", "உங்கள் மதிப்பீடு தயாராக உள்ளது."}}}}},
+		})
+	}
+	if have[waMessageTemplate] {
+		return
 	}
 	_, _ = waCall(ctx, http.MethodPost, a.WabaID+"/message_templates", a.token, map[string]any{
 		"name": waMessageTemplate, "language": "en", "category": "UTILITY",
@@ -703,6 +716,7 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 	me := actor(r)
 	b, _ := businessOf(ctx, h.store.Pool, sc.WS)
 	who := strings.TrimSpace(firstNonEmpty(row.text("firstName"), row.Title, "there"))
+	lang := h.clientLang(ctx, sc.WS, row)
 	// sendText: free text inside the 24 hours; outside them, through the CRM's approved template.
 	sendText := func(kind, text, quoteID string) {
 		if open {
@@ -712,7 +726,11 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 		}
 		var tpl *waTemplate
 		for i, t := range a.Templates {
-			if t.Name == waMessageTemplate {
+			if t.Name == waMessageTemplate && tpl == nil {
+				tpl = &a.Templates[i]
+			}
+			// A client who prefers Tamil gets the Tamil template once Meta approves it.
+			if lang == "ta" && t.Name == waMessageTemplateTa && strings.EqualFold(t.Status, "APPROVED") {
 				tpl = &a.Templates[i]
 			}
 		}
@@ -745,14 +763,18 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, r, err)
 			return
 		}
-		pdf, name, caption, err := h.quotePDF(ctx, sc.WS, q)
+		pdf, name, caption, err := h.quotePDF(ctx, sc.WS, q, lang)
 		if err != nil {
 			shared.WriteError(w, r, err)
 			return
 		}
 		if !open {
 			// A file can't go first: tell them it's ready; the PDF follows when they reply.
-			sendText("text", caption+". Reply to this message and we'll send you the PDF.", q.ID)
+			note := caption + ". Reply to this message and we'll send you the PDF."
+			if lang == "ta" {
+				note = caption + tamil["replyPDF"]
+			}
+			sendText("text", note, q.ID)
 			return
 		}
 		mediaID, err := waUploadMedia(ctx, a.PhoneID, a.token, name, "application/pdf", pdf)
@@ -774,7 +796,7 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, r, err)
 			return
 		}
-		sendText("product", waProductText(p), "")
+		sendText("product", waProductText(p, lang), "")
 	case in.Template != "":
 		var tpl *waTemplate
 		for i, t := range a.Templates {
@@ -820,13 +842,17 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 }
 
 // waProductText: a product's name, price and description as a WhatsApp message.
-func waProductText(p *Row) string {
+func waProductText(p *Row, lang string) string {
+	price, code := "Price", "Code"
+	if lang == "ta" {
+		price, code = tamil["price"], tamil["code"]
+	}
 	lines := []string{"*" + p.Title + "*"}
 	if p.num("unitPrice") > 0 {
-		lines = append(lines, "Price: Rs. "+inrGroup(Cents(int64(p.num("unitPrice")*100+0.5))))
+		lines = append(lines, price+": Rs. "+inrGroup(Cents(int64(p.num("unitPrice")*100+0.5))))
 	}
 	if v := p.text("sku"); v != "" {
-		lines = append(lines, "Code: "+v)
+		lines = append(lines, code+": "+v)
 	}
 	if v := strings.TrimSpace(p.text("description")); v != "" {
 		lines = append(lines, "", v)

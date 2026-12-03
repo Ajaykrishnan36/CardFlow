@@ -64,6 +64,7 @@ func WorkspaceNav(code string, e *Effective, hasSupport bool) []NavItem {
 	// An advocate's day: hearings, what wasn't updated, missing documents, deadlines (D-185).
 	if e.Objects["court_hearings"].ModuleEnabled && e.Can("court_hearings", "read") {
 		nav = append(nav, NavItem{Key: "court_diary", Label: "Court diary", Path: base + "/legal/diary", Icon: "calendar", Group: "Legal", Available: true})
+		nav = append(nav, NavItem{Key: "legal_workload", Label: "Workload", Path: base + "/legal/workload", Icon: "users", Group: "Legal", Available: true})
 		if e.Can("lead", "read") && !e.OwnOnly("lead") {
 			nav = append(nav, NavItem{Key: "unassigned_leads", Label: "Unassigned leads", Path: base + "/leads?queue=unassigned", Icon: "inbox", Group: "Legal", Available: true})
 		}
@@ -209,7 +210,7 @@ var navGroups = map[string]string{
 	"legal_matters": "Legal", "court_hearings": "Legal", "case_intakes": "Legal", "conflict_checks": "Legal", "client_requirements": "Legal", "legal_documents": "Legal",
 	"advocate_assignments": "Legal", "legal_deadlines": "Legal", "legal_notices": "Legal", "case_updates": "Legal", "case_parties": "Legal", "accident_details": "Legal", "property_details": "Legal",
 	"family_details": "Legal", "criminal_details": "Legal", "contract_details": "Legal", "service_scopes": "Legal setup", "service_requirements": "Legal setup", "courts": "Legal setup", "advocate_profiles": "Legal setup",
-	"ethical_walls": "Legal setup", "deadline_templates": "Legal setup", "payment_milestones": "Legal money", "legal_invoices": "Legal money", "legal_payments": "Legal money", "case_expenses": "Legal money",
+	"ethical_walls": "Legal setup", "data_breaches": "Legal setup", "time_entries": "Legal", "legal_requests": "Legal", "deadline_templates": "Legal setup", "payment_milestones": "Legal money", "legal_invoices": "Legal money", "legal_payments": "Legal money", "case_expenses": "Legal money",
 	"property_units": "Real estate", "property_bookings": "Real estate", "property_visits": "Real estate",
 	"privacy_requests": "Sales",
 	"care_schedules":   "Customer care", "due_items": "Customer care", "call_logs": "Customer care", "memberships": "Customer care",

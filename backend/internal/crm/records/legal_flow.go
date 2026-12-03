@@ -19,10 +19,10 @@ import (
 
 var legalMoreKeys = map[string]bool{"case_intakes": true, "conflict_checks": true, "accident_details": true, "family_details": true, "client_requirements": true,
 	"legal_documents": true, "advocate_assignments": true, "legal_deadlines": true, "legal_notices": true, "case_updates": true, "legal_invoices": true, "legal_payments": true,
-	"case_expenses": true, "case_parties": true, "ethical_walls": true, "deadline_templates": true, "property_details": true, "criminal_details": true, "contract_details": true, "payment_milestones": true}
+	"case_expenses": true, "case_parties": true, "ethical_walls": true, "deadline_templates": true, "data_breaches": true, "time_entries": true, "legal_requests": true, "property_details": true, "criminal_details": true, "contract_details": true, "payment_milestones": true}
 
 // Everything that follows its matter's access.
-var matterChildren = []string{"court_hearings", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements",
+var matterChildren = []string{"time_entries", "court_hearings", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements",
 	"legal_documents", "advocate_assignments", "legal_deadlines", "legal_notices", "case_updates", "payment_milestones", "legal_invoices", "legal_payments", "case_expenses", "tasks"}
 
 // legalRetentionYears is the starting retention period of a closed file; the firm confirms it.
@@ -668,7 +668,14 @@ func (h *Handler) rollupMatter(ctx context.Context, tx pgx.Tx, ws uuid.UUID, id 
 	var got float64
 	_ = tx.QueryRow(ctx, `SELECT COALESCE(sum(CASE WHEN custom->>'isRefund' = 'true' THEN -1 ELSE 1 END * (`+numeric(`custom->>'amount'`)+` + `+numeric(`custom->>'tds'`)+`)), 0)
 		FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'legal_payments' AND deleted_at IS NULL AND custom->>'matterId' = $2 AND COALESCE(custom->>'appliesTo', 'fee') = 'fee'`, ws, id).Scan(&got)
-	_, err = h.legalSet(ctx, tx, ws, "legal_matters", m, map[string]any{"feeReceived": round2(got), "outstanding": round2(m.num("feeAgreed") - got)})
+	// Time and firm-borne expenses give a derived profit (blueprint UC-12.5).
+	var minutes, timeValue, expenses float64
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(sum(`+numeric(`custom->>'minutes'`)+`), 0), COALESCE(sum(`+numeric(`custom->>'minutes'`)+` / 60 * `+numeric(`custom->>'rate'`)+`), 0)
+		FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'time_entries' AND deleted_at IS NULL AND custom->>'matterId' = $2`, ws, id).Scan(&minutes, &timeValue)
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(sum(`+numeric(`custom->>'amount'`)+`), 0) FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'case_expenses' AND deleted_at IS NULL
+		AND custom->>'matterId' = $2 AND status = 'approved' AND COALESCE(custom->>'billableToClient', '') <> 'true'`, ws, id).Scan(&expenses)
+	_, err = h.legalSet(ctx, tx, ws, "legal_matters", m, map[string]any{"feeReceived": round2(got), "outstanding": round2(m.num("feeAgreed") - got),
+		"timeMinutes": minutes, "timeValue": round2(timeValue), "expensesTotal": round2(expenses), "derivedProfit": round2(got - expenses - timeValue)})
 	return err
 }
 
@@ -726,6 +733,12 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 			}
 		}
 		return after, nil
+	}
+	switch spec.Key {
+	case "data_breaches":
+		return h.breachSaved(ctx, tx, ws, a, op, before, after)
+	case "legal_requests":
+		return h.requestSaved(ctx, tx, ws, a, op, before, after)
 	}
 	if !after.has("matterId") {
 		return after, nil
@@ -814,6 +827,9 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 				}
 			}
 		}
+		if err := h.rollupMatter(ctx, tx, ws, m.ID); err != nil {
+			return nil, err
+		}
 	case "legal_documents":
 		if isTrue(after.Values["electronicEvidence"]) && after.text("section63") == "" {
 			if after, err = h.legalSet(ctx, tx, ws, "legal_documents", after, map[string]any{"section63": "pending"}); err != nil {
@@ -846,6 +862,30 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 		}
 	case "legal_invoices":
 		if after, err = h.legalInvoiceSaved(ctx, tx, ws, after, m); err != nil {
+			return nil, err
+		}
+	case "time_entries":
+		set := map[string]any{}
+		if !after.has("workDate") {
+			set["workDate"] = today()
+		}
+		if !after.has("userId") && a.ID != nil {
+			set["userId"] = a.ID.String()
+		}
+		if !after.has("status") {
+			set["status"] = "open"
+		}
+		if after.num("minutes") <= 0 || after.num("minutes") > 24*60 {
+			return nil, refuse("minutes", "Enter the minutes spent (up to a day).")
+		}
+		set["amount"] = 0.0
+		if isTrue(after.Values["billable"]) {
+			set["amount"] = round2(after.num("minutes") / 60 * after.num("rate"))
+		}
+		if after, err = h.legalSet(ctx, tx, ws, "time_entries", after, set); err != nil {
+			return nil, err
+		}
+		if err := h.rollupMatter(ctx, tx, ws, m.ID); err != nil {
 			return nil, err
 		}
 	case "legal_payments":

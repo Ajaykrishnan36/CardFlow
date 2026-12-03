@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -89,6 +90,11 @@ func New(d Deps) (http.Handler, *crm.Module) {
 		}
 	} else {
 		slog.Info("S3 disabled (localhost or unset); original card images persist in PostgreSQL")
+	}
+	// CRM files (case evidence, documents) go to the same private bucket, encrypted, when asked.
+	if s3Svc != nil && strings.EqualFold(os.Getenv("CRM_FILES_IN_S3"), "true") {
+		crmModule.SetFileStore(s3Svc)
+		slog.Info("CRM files are stored in the private S3 bucket")
 	}
 	// A business created in the CRM gets its public listing here (D-105): the directory
 	// entry, digital card and QR that the app's "My business" screens work with.

@@ -196,13 +196,14 @@ func (h *Handler) handleRequestDocuments(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 	names := []string{}
-	var title string
+	var title, lang string
 	err = h.store.WithTx(ctx, func(tx pgx.Tx) error {
 		m, _, err := h.getRow(ctx, tx, sc.WS, spec, id, ownerFilter(r, spec))
 		if err != nil {
 			return err
 		}
 		title = m.Title
+		lang = h.clientLang(ctx, sc.WS, m)
 		rows, err := tx.Query(ctx, `SELECT id, name, COALESCE(status, '') FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'client_requirements' AND deleted_at IS NULL
 			AND custom->>'matterId' = $2 AND COALESCE(custom->>'need', 'required') <> 'optional' AND COALESCE(status, '') IN ('', 'not_requested', 'requested', 'rejected') ORDER BY created_at`, sc.WS, m.ID)
 		if err != nil {
@@ -234,6 +235,9 @@ func (h *Handler) handleRequestDocuments(w http.ResponseWriter, r *http.Request)
 	msg := ""
 	if len(names) > 0 {
 		msg = "For your matter \"" + title + "\", please share these documents:\n- " + strings.Join(names, "\n- ")
+		if lang == "ta" {
+			msg = fmt.Sprintf(tamil["docs"], title) + strings.Join(names, "\n- ")
+		}
 	}
 	h.bus.Kick()
 	shared.WriteJSON(w, http.StatusOK, map[string]any{"requested": names, "message": msg})
@@ -363,9 +367,7 @@ func (h *Handler) sweepLegalMore(ctx context.Context) {
 				}
 			}
 		}
-		if left < 0 && h.alertOnce(ctx, i.id, "missed:"+i.on) {
-			send(i, "legal.deadline", "Deadline passed: "+t.Format("2 Jan 2006"))
-		}
+		// Once passed, escalation takes over (sweepEscalations).
 	}
 	// A file reaching the end of its retention: a person decides; nothing is deleted.
 	for _, i := range load(`SELECT id, workspace_id, name, left(custom->>'retentionUntil', 10), '', NULLIF(custom->>'primaryAdvocateId', '')::uuid, owner_id, 'legal_matters' FROM crm.object_records

@@ -13,7 +13,7 @@ import (
 // quotePDF makes a plain one- or two-page PDF of a quote for sending on WhatsApp (D-186):
 // the business, the customer, each line, the totals. Standard PDF fonts only cover Latin
 // text, so the rupee sign is written "Rs." and other characters are left out.
-func (h *Handler) quotePDF(ctx context.Context, ws uuid.UUID, q *Row) (pdf []byte, name, caption string, err error) {
+func (h *Handler) quotePDF(ctx context.Context, ws uuid.UUID, q *Row, lang ...string) (pdf []byte, name, caption string, err error) {
 	lines, err := h.storedLines(ctx, h.store.Pool, ws, "quotes", q.uuid())
 	if err != nil {
 		return nil, "", "", err
@@ -71,6 +71,9 @@ func (h *Handler) quotePDF(ctx context.Context, ws uuid.UUID, q *Row) (pdf []byt
 	}
 	name = strings.NewReplacer("/", "-", " ", "-").Replace(firstNonEmpty(q.Code, "quote")) + ".pdf"
 	caption = fmt.Sprintf("Quotation %s from %s — total %s", q.Code, b.name, money(total))
+	if len(lang) > 0 && lang[0] == "ta" {
+		caption = fmt.Sprintf(tamil["quote"], b.name, q.Code, money(total))
+	}
 	return simplePDF(out), name, caption, nil
 }
 

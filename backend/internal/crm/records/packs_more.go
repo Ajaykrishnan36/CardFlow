@@ -471,6 +471,13 @@ func (h *Handler) packSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 		if after.flag("legalHold") && !after.has("holdReason") {
 			return nil, refuse("holdReason", "Say why the data must be kept.")
 		}
+		more, err := h.erasureNotice(ctx, tx, ws, before, after)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range more {
+			set[k] = v
+		}
 		if !after.has("receivedOn") {
 			set["receivedOn"] = today()
 		}

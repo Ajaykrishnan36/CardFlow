@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileQuestion } from 'lucide-react';
+import { ExternalLink, FileQuestion, Link2 } from 'lucide-react';
 import { legalApi } from '@crm/api/endpoints';
 import { isApiError } from '@crm/api/client';
 import type { RecordRow } from '@crm/api/types';
@@ -42,5 +42,32 @@ export function ServicePanel({ record }: { record: RecordRow }) {
         <div><div className="mb-1 text-xs text-muted-foreground">Documents from client</div><ul className="list-disc pl-4">{s.documents.map((x) => <li key={x.name}>{x.name} ({x.kind.replace(/_/g, ' ')})</li>)}</ul></div>
       </div>
     </Card>
+  );
+}
+
+/** A private link for the client: next hearing, approved updates, documents to send and sign. */
+export function PortalLinkButton({ record, disabled }: { record: RecordRow; disabled?: boolean }) {
+  const code = useCode();
+  const make = useMutation({
+    mutationFn: () => legalApi(code).portalLink(record.id),
+    onSuccess: async (r) => {
+      const url = `${window.location.origin}${r.url}`;
+      try { await navigator.clipboard.writeText(url); toast.success('Client portal link copied. It works for 90 days; send it on WhatsApp.'); }
+      catch { toast.success(`Client portal link: ${url}`, { duration: 15000 }); }
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : 'Couldn’t make the link.')
+  });
+  if (!code) return null;
+  return <Button size="sm" variant="outline" onClick={() => make.mutate()} disabled={disabled || make.isPending}><Link2 /> Client portal link</Button>;
+}
+
+/** Opens the official eCourts case status search; the CNR number is copied to paste there. */
+export function ECourtsButton({ record }: { record: RecordRow }) {
+  const cnr = String(record.values?.cnrNumber ?? '');
+  if (!cnr) return null;
+  return (
+    <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(cnr).catch(() => undefined); window.open('https://services.ecourts.gov.in/ecourtindia_v6/', '_blank', 'noopener'); toast.success('CNR copied. Paste it on the eCourts page.'); }}>
+      <ExternalLink /> eCourts status
+    </Button>
   );
 }

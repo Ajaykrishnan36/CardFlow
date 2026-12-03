@@ -242,6 +242,13 @@ func (m *Module) Billing() *billing.Service {
 	return m.billing
 }
 
+// SetFileStore sends CRM file bytes to a bucket (encrypted) instead of the database (D-188).
+func (m *Module) SetFileStore(fs records.FileStore) {
+	if m.records != nil {
+		m.records.SetFileStore(fs)
+	}
+}
+
 func (m *Module) Identity() *identity.Service {
 	if m == nil || m.disabledReason != "" {
 		return nil

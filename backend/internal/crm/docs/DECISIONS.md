@@ -2078,6 +2078,32 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
   "Remind me" now actually reminds the owner, once. The matter number stays MAT-… (renaming would
   break existing codes).
 
+### D-188: The rest of the legal blueprint
+
+- **Confidentiality:** a client can be Normal, Confidential or Restricted. Restricted clients are
+  hidden from search, lists and pickers for anyone who isn't the main advocate, the owner, or on
+  the client's team.
+- **Workload board** (Legal › Workload): open matters, hearings, hearings not updated, deadlines
+  and overdue tasks per advocate. The main advocate sees everyone; others see their team.
+- **Escalation:** an overdue deadline or matter task goes to the primary advocate on day 1, their
+  senior on day 2 and the main advocate on day 3, once each.
+- **Vakalatnama:** marking a hearing Attended without a filed vakalatnama needs a written reason.
+- **Tamil:** a client who prefers Tamil gets document requests, quote notes and product details in
+  Tamil, and a Tamil message template once Meta approves it.
+- **DPDP:** a breach log with the detailed report due 72 hours after discovery (alerts before and
+  after); for law firms, an erasure request emails a notice and can be completed only 48 hours
+  later, and never during a live matter. Periods are starting values for the lawyer to confirm.
+- **Time entries** add to the matter's time, billable value and a derived profit (fee received −
+  firm-borne expenses − time value). **In-house requests:** a Legal requester sees only their own
+  requests; accepting one opens an internal matter for the chosen counsel.
+- **Client portal:** a private 90-day link per matter shows the next hearing, approved
+  non-privileged updates and the document checklist. The client uploads files (PDF or photo) and
+  signs documents by typing their name (time, IP, browser and file hash recorded; not Aadhaar eSign).
+- **eCourts:** the matter has an eCourts button that copies the CNR and opens the official search.
+  Automatic status sync is not built: eCourts has no public API and uses a CAPTCHA.
+- **External storage:** with `CRM_FILES_IN_S3=true` and the S3 settings, CRM files go to the
+  private bucket encrypted with the CRM key, up to 100 MB each.
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

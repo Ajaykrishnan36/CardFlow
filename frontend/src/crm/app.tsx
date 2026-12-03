@@ -81,6 +81,8 @@ const AuditPage = lazy(() => import('@crm/features/audit/audit-page').then((m) =
 const CourtDiaryPage = lazy(() => import('@crm/features/legal/court-diary-page').then((m) => ({ default: m.CourtDiaryPage })));
 const WhatsAppSettingsPage = lazy(() => import('@crm/features/whatsapp/whatsapp-settings-page').then((m) => ({ default: m.WhatsAppSettingsPage })));
 const InsuranceReportPage = lazy(() => import('@crm/features/insurance/insurance-report-page').then((m) => ({ default: m.InsuranceReportPage })));
+const PortalPage = lazy(() => import('@crm/features/legal/portal-page').then((m) => ({ default: m.PortalPage })));
+const WorkloadPage = lazy(() => import('@crm/features/legal/workload-page').then((m) => ({ default: m.WorkloadPage })));
 const SharedQuotePage = lazy(() => import('@crm/features/insurance/shared-quote-page').then((m) => ({ default: m.SharedQuotePage })));
 const IntegrationsPage = lazy(() => import('@crm/features/integrations/integrations-page').then((m) => ({ default: m.IntegrationsPage })));
 
@@ -154,6 +156,7 @@ function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/signup" element={<RootLoginPage />} />
         <Route path="/q/:token" element={<SharedQuotePage />} />
+        <Route path="/p/:token" element={<PortalPage />} />
         <Route path="/:tenant/login" element={<TenantLoginPage />} />
         <Route path="/crm/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/crm/reset-password" element={<ResetPasswordPage />} />
@@ -262,6 +265,7 @@ function workspaceRoutes(prefix: string) {
               <Route path="upcoming" element={<UpcomingPage />} />
               <Route path="insurance/report" element={<InsuranceReportPage />} />
               <Route path="legal/diary" element={<CourtDiaryPage />} />
+              <Route path="legal/workload" element={<WorkloadPage />} />
               <Route path="settings/objects" element={<ProductObjectsPage />} />
               <Route path="settings/objects/:key" element={<ProductObjectDetailPage />} />
               {(['leads', 'accounts', 'contacts'] as const).map((object) => [

@@ -36,7 +36,7 @@ func legalStages() []byte {
 func MigrateLegalFirms(ctx context.Context, pool *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var done bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM crm.connector_state WHERE key = 'access:legal-firms-v1')`).Scan(&done); err != nil || done {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM crm.connector_state WHERE key = 'access:legal-firms-v2')`).Scan(&done); err != nil || done {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM crm.workspaces WHERE NOT is_platform AND (lower(COALESCE(profile->>'industry', '')) LIKE '%legal%' OR COALESCE(profile->>'packs', '') ILIKE '%legal%')`)
@@ -69,7 +69,7 @@ func MigrateLegalFirms(ctx context.Context, pool *pgxpool.Pool) error {
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO crm.connector_state (key, value) VALUES ('access:legal-firms-v1', '{"done":true}') ON CONFLICT (key) DO NOTHING`)
+		_, err = tx.Exec(ctx, `INSERT INTO crm.connector_state (key, value) VALUES ('access:legal-firms-v2', '{"done":true}') ON CONFLICT (key) DO NOTHING`)
 		return err
 	})
 }
@@ -135,6 +135,8 @@ func legalFirmRoles(ctx context.Context, tx pgx.Tx, ws uuid.UUID) error {
 		{"JUNIOR_ADVOCATE", "Junior Advocate", "SENIOR_ADVOCATE", "Only the matters they are assigned to.", advocate()},
 		{"LEGAL_ASSISTANT", "Legal Assistant", "SENIOR_ADVOCATE", "Documents and hearings of assigned matters. No fees.", clerk},
 		{"LEGAL_ACCOUNTS", "Accounts", "ADMIN", "Invoices, payments and expenses. No case notes or documents.", books},
+		{"LEGAL_REQUESTER", "Legal requester", "ADMIN", "In-house: raises legal requests and sees only their own.", access.Rules{
+			Objects: map[string][]string{"legal_requests": {"read", "create", "update"}}, Rows: map[string]map[string]string{"legal_requests": {"scope": "own"}}}},
 	} {
 		base, _ := json.Marshal(x.rules)
 		if _, err := tx.Exec(ctx, `INSERT INTO crm.roles (workspace_id, key, name, is_system, rank, base_rules, parent_role_id)

@@ -1792,12 +1792,36 @@ export interface DiaryRow { id: string; at: string; status: string; court: strin
 export interface CourtDiary { tiles: Record<'today' | 'next7' | 'notUpdated' | 'overdue' | 'missingDocs' | 'deadlines', number> & { unassigned?: number }; rows: DiaryRow[]; from: string; to: string }
 export interface LegalService { name: string; price: number | null; priceBook: string; scope: Array<{ name: string; kind: string; note: string }>; documents: Array<{ name: string; kind: string; note: string }> }
 
+export interface WorkloadRow { id: string; name: string; openMatters: number; hearings7: number; notUpdated: number; deadlines7: number; overdue: number }
+export interface PortalView {
+  business: string; matter: string; status: string; nextHearing?: { at: string; court: string; purpose: string };
+  updates: Array<{ id: string; a: string; b: string }>; documents: Array<{ id: string; a: string; b: string; c: string }>; toSign: Array<{ id: string; a: string; b: string; c: string }>;
+}
+
+export const portalApi = {
+  view: (token: string) => api<PortalView>(`/public/portal/${enc(token)}`),
+  sign: (token: string, body: { documentId: string; name: string; agree: boolean }) => api<{ signed: boolean }>(`/public/portal/${enc(token)}/sign`, { method: 'POST', body }),
+  upload: async (token: string, file: File, requirementId?: string) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (requirementId) fd.append('requirementId', requirementId);
+    const res = await fetch(`${API_BASE}/public/portal/${enc(token)}/upload`, { method: 'POST', body: fd, credentials: 'omit' });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error((j.fieldErrors && Object.values(j.fieldErrors)[0]) || j.message || 'Upload failed');
+    }
+    return res.json();
+  }
+};
+
 export function legalApi(code: string) {
   const base = `/w/${enc(code)}`;
   return {
     diary: (p: Record<string, string>) => api<CourtDiary>(`${base}/legal/diary?${new URLSearchParams(Object.entries(p).filter(([, v]) => v)).toString()}`),
     service: (id: string) => api<LegalService>(`${base}/legal/services/${enc(id)}`),
     notify: (id: string) => api<{ notified: boolean }>(`${base}/legal/hearings/${enc(id)}/notify`, { method: 'POST', body: {} }),
+    workload: () => api<{ rows: WorkloadRow[] }>(`${base}/legal/workload`),
+    portalLink: (id: string) => api<{ url: string; expiresAt: string }>(`${base}/legal_matters/${enc(id)}/portal-link`, { method: 'POST', body: {} }),
     requestDocuments: (id: string) => api<{ requested: string[]; message: string }>(`${base}/legal_matters/${enc(id)}/request-documents`, { method: 'POST', body: {} })
   };
 }

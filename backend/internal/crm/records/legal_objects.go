@@ -138,6 +138,26 @@ func legalBlueprintObjects() []ObjectDefinition {
 			Description: "Keeps a named person out of one matter, whatever their role allows. Only the main advocate sets or lifts it.",
 			ObjectBody: ObjectBody{NameLabel: "Wall", StatusLabel: "Status", Statuses: []StatusOption{st("active", "Active", "danger"), st("lifted", "Lifted", "neutral")},
 				Fields: []ObjectField{ofReq(ofLookup("matterId", "Matter", "legal_matters")), ofReq(ofLookup("userId", "Kept out", "users")), ofReq(of("reason", "Reason", "textarea"))}}},
+		{Key: "data_breaches", Module: "legal", Singular: "Data breach", Plural: "Data breach log", Icon: "shield-alert", Prefix: "BRC",
+			Description: "Personal data that leaked or was lost: when it was found, who was affected, and when the Board and the people were told (DPDP).",
+			ObjectBody: ObjectBody{NameLabel: "Breach", StatusLabel: "Status", Statuses: []StatusOption{st("open", "Open", "danger"), st("board_informed", "Board informed", "warning"), st("reported", "Detailed report sent", "primary"), st("closed", "Closed", "success")},
+				Fields: []ObjectField{ofReq(of("discoveredAt", "Found at", "datetime")), ofReq(of("whatHappened", "What happened", "textarea")), of("dataAffected", "Data affected", "textarea"),
+					of("peopleAffected", "People affected", "number"), of("affectedNames", "Who was affected", "textarea"), of("boardInformedAt", "Board informed at", "datetime"),
+					of("peopleInformedAt", "People informed at", "datetime"), of("reportDueAt", "Detailed report due", "datetime"), of("reportSentAt", "Detailed report sent at", "datetime"),
+					of("actionsTaken", "What was done", "textarea")}}},
+		{Key: "time_entries", Module: "legal", Singular: "Time entry", Plural: "Time entries", Icon: "clock", Prefix: "TIME",
+			Description: "Minutes spent on a matter. Billable time at the rate gives its value; the matter adds it up.",
+			ObjectBody: ObjectBody{NameLabel: "Work done", Statuses: []StatusOption{st("open", "Not billed", "neutral"), st("billed", "Billed", "success"), st("written_off", "Not charged", "neutral")},
+				Fields: []ObjectField{ofReq(ofLookup("matterId", "Matter", "legal_matters")), of("workDate", "Date", "date"), ofReq(of("minutes", "Minutes", "number")),
+					ofSelect("activity", "Activity", opts("hearing", "Court appearance", "drafting", "Drafting", "research", "Research", "meeting", "Client meeting", "call", "Call", "travel", "Travel", "review", "Review", "other", "Other")),
+					of("billable", "Billable", "boolean"), of("rate", "Hourly rate", "currency"), of("amount", "Value", "currency"), ofLookup("userId", "By", "users")}}},
+		{Key: "legal_requests", Module: "legal", Singular: "Legal request", Plural: "Legal requests", Icon: "inbox", Prefix: "LRQ",
+			Description: "A request from a colleague to the legal team (in-house): what is needed and by when. Accepting it opens an internal matter.",
+			ObjectBody: ObjectBody{NameLabel: "Request", StatusLabel: "Status", Statuses: []StatusOption{st("new", "New", "primary"), st("triaged", "Accepted", "warning"), st("in_progress", "In progress", "primary"),
+				st("done", "Done", "success"), st("declined", "Declined", "neutral")},
+				Fields: []ObjectField{ofReq(of("details", "What is needed", "textarea")), of("department", "Department", "text"), of("neededBy", "Needed by", "date"),
+					ofSelect("requestType", "Type", opts("contract_review", "Contract review", "nda", "NDA", "notice", "Legal notice", "opinion", "Opinion", "dispute", "Dispute", "compliance", "Compliance", "other", "Other")),
+					ofLookup("counselId", "Counsel", "users"), ofLookup("matterId", "Matter", "legal_matters"), of("outcome", "Outcome", "textarea")}}},
 		{Key: "deadline_templates", Module: "legal", Singular: "Deadline rule", Plural: "Deadline rules", Icon: "alarm-clock", Prefix: "DRL",
 			Description: "The periods the CRM uses to work out a deadline. They are data, not law: an advocate checks each one and every date it computes.",
 			ObjectBody: ObjectBody{NameLabel: "Rule", StatusLabel: "Status", Statuses: []StatusOption{st("active", "In use", "success"), st("inactive", "Not used", "neutral")},
@@ -161,6 +181,20 @@ func legalBlueprintUpgrades() map[string]objectUpgrade {
 // legalConflictOptions: an intake shows when its check awaits a decision or was waived (D-187).
 func legalConflictOptions() map[string]objectUpgrade {
 	return map[string]objectUpgrade{"case_intakes": {options: map[string][]Option{"conflictStatus": {{Value: "waived", Label: "Waived with reason"}, {Value: "pending", Label: "Awaiting decision"}}}}}
+}
+
+// legalExtraUpgrades: fields for D-188.
+func legalExtraUpgrades() map[string]objectUpgrade {
+	return map[string]objectUpgrade{
+		"court_hearings": {fields: []ObjectField{of("vakalatnamaOverride", "Appeared without a filed vakalatnama because", "textarea")}},
+		"legal_matters": {fields: []ObjectField{ofSelect("matterType", "Matter for", opts("client", "A client", "internal", "Our own organisation (in-house)", "retainer", "Retainer request")),
+			of("timeMinutes", "Time spent (minutes)", "number"), of("timeValue", "Billable time value", "currency"), of("expensesTotal", "Expenses (firm-borne)", "currency"),
+			of("derivedProfit", "Profit (derived: fee received − expenses − unbilled time)", "currency"), ofLookup("requestId", "Legal request", "legal_requests"),
+			of("ecourtsStatus", "eCourts status (as last checked)", "text"), of("ecourtsCheckedOn", "eCourts checked on", "date")}},
+		"legal_documents": {fields: []ObjectField{of("needsClientSignature", "Client must sign (in the portal)", "boolean"), of("clientSignedName", "Signed by (typed name)", "text"),
+			of("clientSignedAt", "Signed at", "datetime"), of("clientSignedIp", "Signed from (IP)", "text"), of("clientSignedAgent", "Signed on (browser)", "text")}},
+		"privacy_requests": {fields: []ObjectField{of("erasureNoticeAt", "Erasure notice given at", "datetime"), of("eraseAfter", "Can be erased after", "datetime"), of("noticeSentTo", "Notice sent to", "text")}},
+	}
 }
 
 // legalAcceptUpgrades: what must be recorded when a client accepts a quote.

@@ -65,6 +65,9 @@ func (h *Handler) paramsFrom(r *http.Request, spec *objectSpec, qs querySpec) (l
 	p := listParams{Q: strings.TrimSpace(qs.Q), Status: qs.Status, Filter: qs.Filter, Sorts: qs.Sorts, IDs: qs.IDs, Deleted: qs.Deleted}
 	p.Owners = ownerFilter(r, spec)
 	p.Env = h.envFor(r.Context(), sc.WS, actor(r))
+	if !sc.Owner && !canEditBusiness(sc) {
+		p.Viewer = actor(r)
+	}
 	if sc.OwnerConsole {
 		facets, err := h.workspaceFacets(r.Context(), spec)
 		if err != nil {
@@ -655,7 +658,11 @@ func (h *Handler) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		b := &sqlBuilder{}
-		where, _ := whereFor(spec, fields, sc.WS, listParams{Q: q, Owners: sc.OwnersFor(spec.Key, me)}, b)
+		lp := listParams{Q: q, Owners: sc.OwnersFor(spec.Key, me)}
+		if !sc.Owner && !canEditBusiness(sc) {
+			lp.Viewer = me
+		}
+		where, _ := whereFor(spec, fields, sc.WS, lp, b)
 		status := "''"
 		if spec.StatusField != "" {
 			f, _ := spec.field(spec.StatusField)

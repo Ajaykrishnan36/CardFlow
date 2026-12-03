@@ -673,6 +673,8 @@ func (h *Handler) Sweep(ctx context.Context) {
 	h.sweepLegal(ctx)
 	h.sweepLegalMore(ctx)
 	h.sweepTaskReminders(ctx)
+	h.sweepEscalations(ctx)
+	h.sweepBreaches(ctx)
 	for name, fn := range map[string]func(context.Context) error{
 		"sla": h.sweepSLA, "contracts": h.sweepContracts, "invoices": h.sweepInvoices,
 	} {

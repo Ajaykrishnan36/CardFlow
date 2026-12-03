@@ -194,7 +194,7 @@ func (h *Handler) afterSave(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 		"vehicle_exchanges", "finance_applications", "stock_transfers", "legal_matters", "court_hearings",
 		"policy_years", "fact_finds", "premium_rates", "premium_calcs", "statement_lines", "commission_invoices", "sales_plans", "agent_licences",
 		"consent_requests", "book_batches", "book_rows",
-		"case_intakes", "service_scopes", "service_requirements", "courts", "advocate_profiles", "conflict_checks", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements", "legal_documents", "advocate_assignments", "legal_deadlines", "legal_notices", "case_updates", "payment_milestones", "legal_invoices", "legal_payments", "case_expenses", "ethical_walls", "deadline_templates":
+		"case_intakes", "service_scopes", "service_requirements", "courts", "advocate_profiles", "conflict_checks", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements", "legal_documents", "advocate_assignments", "legal_deadlines", "legal_notices", "case_updates", "payment_milestones", "legal_invoices", "legal_payments", "case_expenses", "ethical_walls", "deadline_templates", "data_breaches", "time_entries", "legal_requests":
 		// A business that made its own object under one of these names before the pack
 		// existed keeps it as it is: the pack's rules are for the built-in object only.
 		if !standardObject(spec.Key) || op == "delete" {
@@ -245,7 +245,7 @@ func (h *Handler) packRouter(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec 
 			return after, nil
 		}
 		return h.legalSaved(ctx, tx, ws, spec, a, op, before, after)
-	case "case_intakes", "service_scopes", "service_requirements", "courts", "advocate_profiles", "conflict_checks", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements", "legal_documents", "advocate_assignments", "legal_deadlines", "legal_notices", "case_updates", "payment_milestones", "legal_invoices", "legal_payments", "case_expenses", "ethical_walls", "deadline_templates":
+	case "case_intakes", "service_scopes", "service_requirements", "courts", "advocate_profiles", "conflict_checks", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements", "legal_documents", "advocate_assignments", "legal_deadlines", "legal_notices", "case_updates", "payment_milestones", "legal_invoices", "legal_payments", "case_expenses", "ethical_walls", "deadline_templates", "data_breaches", "time_entries", "legal_requests":
 		if op == "delete" {
 			return after, nil
 		}

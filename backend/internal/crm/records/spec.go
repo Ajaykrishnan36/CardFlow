@@ -293,6 +293,8 @@ var accountSpec = objectSpec{
 		text("shippingCountry", "Shipping country", "shipping_country"),
 		typed("description", "Description", "textarea", "description"),
 		only(sel("clientTaxCategory", "Client tax category", "", opts("individual", "Individual", "exempt_business", "Business under GST threshold", "gst_business", "GST-registered business", "government", "Government", "advocate", "Advocate / firm")), "legal"),
+		only(sel("confidentiality", "Confidentiality", "", opts("normal", "Normal", "confidential", "Confidential", "restricted", "Restricted: hidden from search for anyone not on the client's matters")), "legal"),
+		only(sel("preferredLanguage", "Preferred language", "", opts("english", "English", "tamil", "Tamil")), "legal"),
 		only(text("gstin", "GSTIN", ""), "legal"),
 		only(text("pan", "PAN", ""), "legal"),
 		ro(lookup("customerWorkspaceId", "Customer product", "customer_workspace_id", "workspaces")),
@@ -306,7 +308,7 @@ var accountSpec = objectSpec{
 		Sections: []Section{
 			{ID: "account_info", Title: "Account information", Columns: 2, Fields: []string{
 				"name", "rating", "kind", "phone", "type", "email", "lifecycle", "website", "industry", "parentAccountId",
-				"ownership", "employees", "annualRevenue", "clientTaxCategory", "gstin", "pan"}},
+				"ownership", "employees", "annualRevenue", "clientTaxCategory", "gstin", "pan", "confidentiality", "preferredLanguage"}},
 			{ID: "address", Title: "Address information", Columns: 2, Fields: []string{
 				"billingStreet", "shippingStreet", "billingCity", "shippingCity", "billingState", "shippingState",
 				"billingPostalCode", "shippingPostalCode", "billingCountry", "shippingCountry"}},
@@ -340,6 +342,7 @@ var contactSpec = objectSpec{
 		text("mailingPostalCode", "Mailing postal code", "mailing_postal_code"),
 		text("mailingCountry", "Mailing country", "mailing_country"),
 		typed("description", "Description", "textarea", "description"),
+		only(sel("preferredLanguage", "Preferred language", "", opts("english", "English", "tamil", "Tamil")), "legal"),
 		ro(lookup("identityId", "User login", "identity_id", "users")),
 	),
 	ListColumns: []string{"accountId", "title", "email", "phone", "mobile", "ownerId", "createdBy", "createdAt"},
@@ -347,7 +350,7 @@ var contactSpec = objectSpec{
 		Highlights: []string{"accountId", "title", "email", "phone", "ownerId"},
 		Sections: []Section{
 			{ID: "contact_info", Title: "Contact information", Columns: 2, Fields: []string{
-				"salutation", "phone", "firstName", "mobile", "lastName", "email", "accountId", "leadSource", "title", "birthdate", "department", "reportsToId"}},
+				"salutation", "phone", "firstName", "mobile", "lastName", "email", "accountId", "leadSource", "title", "birthdate", "department", "reportsToId", "preferredLanguage"}},
 			{ID: "address", Title: "Address information", Columns: 2, Fields: []string{
 				"mailingStreet", "mailingCity", "mailingState", "mailingPostalCode", "mailingCountry"}},
 			{ID: "description", Title: "Description", Columns: 1, Fields: []string{"description"}},

@@ -35,6 +35,8 @@ type Handler struct {
 	sweepWake chan struct{}
 	// billing locks members who aren't paid for (D-164); nil = nobody is charged.
 	billing *billing.Service
+	// fileStore keeps file bytes in a bucket when set (D-188).
+	fileStore FileStore
 }
 
 // SetBilling turns per-member charging on for the business routes (D-164).
@@ -187,6 +189,7 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/insurance/book-template.csv", h.handleBookTemplate)
 	r.Get("/insurance/report", h.handleInsuranceReport)
 	r.Get("/legal/diary", h.handleLegalDiary)
+	r.Get("/legal/workload", h.handleLegalWorkload)
 	r.Get("/whatsapp", h.handleWaStatus)
 	r.Post("/whatsapp/connect", h.handleWaConnect)
 	r.Post("/whatsapp/check", h.handleWaCheck)
@@ -197,6 +200,7 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/legal/services/{id}", h.handleLegalService)
 	r.Post("/legal/hearings/{id}/notify", h.handleNotifyAdvocate)
 	r.Post("/legal_matters/{id}/request-documents", h.handleRequestDocuments)
+	r.Post("/legal_matters/{id}/portal-link", h.handlePortalLink)
 	r.Post("/quotes/{id}/share", h.handleShareQuote)
 	r.Get("/developer/api-keys", h.handleListAPIKeys)
 	r.Post("/developer/api-keys", h.handleCreateAPIKey)
@@ -276,6 +280,9 @@ func (h *Handler) PublicRoutes(r chi.Router) {
 	r.Post("/public/unsubscribe/{token}", h.HandleUnsubscribe)
 	r.Get("/public/shared/{token}", h.HandleSharedDocument)
 	r.Get("/public/whatsapp/webhook", h.HandleWaWebhookVerify)
+	r.Get("/public/portal/{token}", h.HandlePortal)
+	r.Post("/public/portal/{token}/upload", h.HandlePortalUpload)
+	r.Post("/public/portal/{token}/sign", h.HandlePortalSign)
 	r.Post("/public/whatsapp/webhook", h.HandleWaWebhook)
 }
 
@@ -929,6 +936,9 @@ func (h *Handler) handleLookup(w http.ResponseWriter, r *http.Request) {
 			own = nil
 		}
 		sql = recordLookupSQL(spec, fields)
+		if (spec.Key == "accounts" || spec.Key == "contacts") && !sc.Owner && !canEditBusiness(sc) {
+			sql = restrictLookup(spec, sql, actor(r))
+		}
 		rich = true
 		args = append(args, ws, own, lookupDigits(q), uuidOrEmpty(r.URL.Query().Get("accountId")), uuidOrEmpty(r.URL.Query().Get("contactId")))
 	}
