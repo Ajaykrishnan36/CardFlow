@@ -51,6 +51,10 @@ func (h *Handler) requireCampaigns(w http.ResponseWriter, r *http.Request) (*Sco
 		shared.WriteError(w, r, shared.Forbidden("forbidden", "You need the “Manage email campaigns” permission."))
 		return nil, false
 	}
+	if h.legalTrade(r.Context(), h.store.Pool, sc.WS) {
+		shared.WriteError(w, r, shared.Forbidden("campaigns_off", "Email campaigns are off for law firms: Bar Council rules don't allow advocates to advertise or solicit work."))
+		return nil, false
+	}
 	return sc, true
 }
 

@@ -488,6 +488,15 @@ func (h *Handler) packSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 			if kind == "erasure" && after.flag("legalHold") {
 				return nil, refuse("legalHold", "This person's data is on legal hold and can't be erased. Reject the request with the reason, or lift the hold.")
 			}
+			if kind == "erasure" && after.has("contactId") {
+				var live int
+				_ = tx.QueryRow(ctx, `SELECT count(*) FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'legal_matters' AND deleted_at IS NULL
+					AND custom->>'contactId' = $2 AND (COALESCE(status, '') <> 'closed' OR custom->>'legalHold' = 'true' OR COALESCE(custom->>'retentionUntil', '') >= $3)`,
+					ws, after.text("contactId"), today()).Scan(&live)
+				if live > 0 {
+					return nil, refuse("legalHold", "This client has a live matter, a legal hold or a file still inside its retention period. It can't be erased now; reject the request with the reason.")
+				}
+			}
 			if kind == "erasure" || kind == "withdraw" {
 				for _, who := range []struct{ object, key string }{{"contacts", "contactId"}, {"leads", "leadId"}} {
 					if id := after.id(who.key); id != uuid.Nil {

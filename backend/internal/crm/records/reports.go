@@ -155,7 +155,7 @@ func (h *Handler) runReport(ctx context.Context, sc *Scope, me uuid.UUID, spec *
 		return "$" + strconv.Itoa(len(args))
 	}
 	if owners := sc.OwnersFor(spec.Key, me); owners != nil {
-		where = append(where, "t.owner_id = ANY("+arg(owners)+"::uuid[])")
+		where = append(where, visibleRowSQL(spec, arg(owners)))
 	}
 	for i, fl := range def.Filters {
 		f, ok := byKey[fl.Field]

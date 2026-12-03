@@ -29,7 +29,7 @@ var legalCategories = opts("civil", "Civil", "criminal", "Criminal", "family", "
 var matterClosed = map[string]bool{"won": true, "lost": true, "settled": true, "withdrawn": true, "closed": true}
 
 func legalObjects() []ObjectDefinition {
-	return append(legalCoreObjects(), legalMoreObjects()...)
+	return append(append(legalCoreObjects(), legalMoreObjects()...), legalBlueprintObjects()...)
 }
 
 func legalCoreObjects() []ObjectDefinition {
@@ -97,6 +97,12 @@ func (h *Handler) legalSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec 
 		}
 		if op == "create" && matterClosed[m.text("status")] {
 			return nil, refuse("matterId", "This matter is closed. Reopen it before adding a hearing.")
+		}
+		// A hearing belongs to the matter's owner, so access follows the matter (G11).
+		if op == "create" && m.has("ownerId") && after.text("ownerId") != m.text("ownerId") {
+			if after, err = h.legalSet(ctx, tx, ws, "court_hearings", after, map[string]any{"ownerId": m.text("ownerId")}); err != nil {
+				return nil, err
+			}
 		}
 		hearingAt, ok := parseWhen(after.text("hearingAt"))
 		next, hasNext := parseWhen(after.text("nextHearingAt"))

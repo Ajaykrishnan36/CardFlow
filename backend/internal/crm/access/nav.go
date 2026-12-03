@@ -209,7 +209,7 @@ var navGroups = map[string]string{
 	"legal_matters": "Legal", "court_hearings": "Legal", "case_intakes": "Legal", "conflict_checks": "Legal", "client_requirements": "Legal", "legal_documents": "Legal",
 	"advocate_assignments": "Legal", "legal_deadlines": "Legal", "legal_notices": "Legal", "case_updates": "Legal", "case_parties": "Legal", "accident_details": "Legal", "property_details": "Legal",
 	"family_details": "Legal", "criminal_details": "Legal", "contract_details": "Legal", "service_scopes": "Legal setup", "service_requirements": "Legal setup", "courts": "Legal setup", "advocate_profiles": "Legal setup",
-	"payment_milestones": "Legal money", "legal_invoices": "Legal money", "legal_payments": "Legal money", "case_expenses": "Legal money",
+	"ethical_walls": "Legal setup", "deadline_templates": "Legal setup", "payment_milestones": "Legal money", "legal_invoices": "Legal money", "legal_payments": "Legal money", "case_expenses": "Legal money",
 	"property_units": "Real estate", "property_bookings": "Real estate", "property_visits": "Real estate",
 	"privacy_requests": "Sales",
 	"care_schedules":   "Customer care", "due_items": "Customer care", "call_logs": "Customer care", "memberships": "Customer care",

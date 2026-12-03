@@ -2058,6 +2058,26 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
 - Replies from unknown numbers become leads. Ticks only move forward. Meta's common errors are shown
   in plain words (131030 test list, 131026 not on WhatsApp).
 
+### D-187: Legal blueprint validation (Gova, 23 Nov 2026)
+
+- **Conflict checks:** nothing found still waits for the main advocate (Awaiting decision). Clear,
+  Waived (with reason) or Conflict are final and never deleted. Conversion, linking an intake to a
+  deal, and winning a deal all need Clear or Waived. Intakes cleared automatically before this stay
+  as they were. A new party on a live matter runs a new check and tells the primary advocate.
+- **Access follows the matter:** anything added to a matter is owned by the matter's owner, so a
+  reassigned junior loses even what they added. Lists, search, pickers, exports, report rows and
+  file links use one rule: owner, roles below, the record's team, minus **ethical walls**. Only the
+  main advocate sets walls. Refused file opens are logged.
+- **Deadlines:** periods come from the firm's own Deadline rules when set, else starting values. A
+  computed date is unconfirmed until an advocate confirms it; changing it needs a reason and keeps
+  the old date; deadlines are superseded, never deleted.
+- Others: a legal lead needs a mobile or email; retired services can't be picked; GSTIN/PAN formats;
+  superseded quotes are locked; the uploader can't verify their own document; reopening needs a
+  reason; campaigns are off for law firms; a client with a live matter can't be erased.
+- Core fixes for every business: money received on a draft invoice makes it Part paid or Paid; task
+  "Remind me" now actually reminds the owner, once. The matter number stays MAT-… (renaming would
+  break existing codes).
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

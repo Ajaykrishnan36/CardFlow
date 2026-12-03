@@ -76,9 +76,13 @@ func TestLawyerCRMAcceptance(t *testing.T) {
 	if num2(svc.at("price")) != 45000 || len(svc.list("documents")) != 3 || len(svc.list("scope")) != 1 {
 		t.Fatalf("3: scope, documents, ₹45,000: %s", truncate(svc.Raw, 400))
 	}
-	if get(t, boss, ws, "case_intakes", intake)["conflictStatus"] != "clear" {
-		t.Fatalf("a clean name clears: %v", get(t, boss, ws, "case_intakes", intake)["conflictStatus"])
+	if get(t, boss, ws, "case_intakes", intake)["conflictStatus"] != "pending" {
+		t.Fatalf("no matches still waits for a person: %v", get(t, boss, ws, "case_intakes", intake)["conflictStatus"])
 	}
+	if r := call(t, "POST", base+"/crm/leads/"+lead+"/convert", boss, map[string]any{"account": map[string]any{"mode": "none"}, "createContact": true}); r.Status < 400 {
+		t.Fatalf("conversion waits for the conflict decision: %d", r.Status)
+	}
+	decide(t, boss, ws, intake, "clear")
 
 	// 4: convert as an individual, no duplicates; the intake moves.
 	cv := call(t, "POST", base+"/crm/leads/"+lead+"/convert", boss, map[string]any{"account": map[string]any{"mode": "new", "name": "Ravi Kumar", "kind": "individual"}, "createContact": true,
@@ -180,7 +184,7 @@ func TestLawyerCRMAcceptance(t *testing.T) {
 
 	// 9: Flow B, second case for the same client stays separate.
 	i2 := create(t, boss, ws, "case_intakes", map[string]any{"name": "Land dispute", "accountId": acct, "contactId": contact, "serviceId": land, "opponents": "Zed Transport"})
-	_ = i2
+	decide(t, boss, ws, i2, "clear")
 	opp2 := create(t, boss, ws, "opportunities", map[string]any{"name": "Ravi Kumar – Land", "accountId": acct, "contactId": contact, "status": "qualification", "amount": 50000, "closeDate": day(30)})
 	want(t, edit(t, boss, ws, "case_intakes", i2, map[string]any{"opportunityId": opp2}), 200, "9: link")
 	want(t, edit(t, boss, ws, "opportunities", opp2, map[string]any{"status": "closed_won"}), 200, "9: won")
@@ -290,7 +294,7 @@ func TestLawyerCRMAcceptance(t *testing.T) {
 		}
 	}
 	mustRefuse(t, "16: final order", edit(t, boss, ws, "legal_matters", matter, closing), "status")
-	create(t, boss, ws, "legal_documents", map[string]any{"name": "Award", "matterId": matter, "category": "court_order", "status": "verified"})
+	create(t, boss, ws, "legal_documents", map[string]any{"name": "Award", "matterId": matter, "category": "court_order"})
 	want(t, edit(t, boss, ws, "legal_matters", matter, closing), 200, "16: closes")
 	if get(t, boss, ws, "opportunities", opp)["status"] != "closed_won" {
 		t.Fatal("16: the deal is untouched")
@@ -380,4 +384,21 @@ func legalUpload(t *testing.T, token, url string) string {
 		t.Fatalf("upload gave no id: %s", truncate(string(raw), 200))
 	}
 	return out.ID
+}
+
+// decide records the main advocate's decision on an intake's conflict check.
+func decide(t *testing.T, boss, ws, intake, status string) string {
+	t.Helper()
+	r := call(t, "GET", crmAPI+"/w/"+ws+"/crm/conflict_checks?limit=200", boss, nil)
+	want(t, r, 200, "list conflict checks")
+	for _, x := range r.list("data") {
+		row := x.(map[string]any)
+		if v, _ := row["values"].(map[string]any); v != nil && v["intakeId"] == intake {
+			id := row["id"].(string)
+			want(t, edit(t, boss, ws, "conflict_checks", id, map[string]any{"status": status, "decisionReason": "Checked the names; no conflict."}), 200, "decide the conflict check")
+			return id
+		}
+	}
+	t.Fatalf("no conflict check for intake %s", intake)
+	return ""
 }

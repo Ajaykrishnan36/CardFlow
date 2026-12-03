@@ -543,6 +543,12 @@ func upgradeStandardObjects(ctx context.Context, tx pgx.Tx) error {
 	if err := applyObjectUpgrades(ctx, tx, "objects:legal-v3", legalAcceptUpgrades()); err != nil {
 		return err
 	}
+	if err := applyObjectUpgrades(ctx, tx, "objects:legal-v4", legalBlueprintUpgrades()); err != nil {
+		return err
+	}
+	if err := applyObjectUpgrades(ctx, tx, "objects:legal-v5", legalConflictOptions()); err != nil {
+		return err
+	}
 	if err := applyObjectUpgrades(ctx, tx, "objects:insurance-v2", insuranceUpgrades()); err != nil {
 		return err
 	}
@@ -1013,6 +1019,9 @@ func (h *Handler) LoadObjects(ctx context.Context) error {
 		legMore = append(legMore, d.Key)
 	}
 	if err := h.grantPackAccess(ctx, "access:legal-v2", legMore); err != nil {
+		return err
+	}
+	if err := h.grantPackAccess(ctx, "access:legal-v3", []string{"ethical_walls", "deadline_templates"}); err != nil {
 		return err
 	}
 	common := []string{}

@@ -218,7 +218,9 @@ func (h *Handler) recomputeInvoice(ctx context.Context, tx pgx.Tx, ws, invoiceID
 	}
 	next := status
 	switch {
-	case status == "draft" || status == "void":
+	case status == "void":
+	case status == "draft" && paid <= 0 && credited <= 0 && writtenOff <= 0:
+		// Nothing received yet: a draft stays a draft. Money received means it's been issued.
 	case total > 0 && balance <= 0:
 		next = "paid"
 	case status == "overdue":

@@ -19,7 +19,7 @@ import (
 
 var legalMoreKeys = map[string]bool{"case_intakes": true, "conflict_checks": true, "accident_details": true, "family_details": true, "client_requirements": true,
 	"legal_documents": true, "advocate_assignments": true, "legal_deadlines": true, "legal_notices": true, "case_updates": true, "legal_invoices": true, "legal_payments": true,
-	"case_expenses": true, "case_parties": true, "property_details": true, "criminal_details": true, "contract_details": true, "payment_milestones": true}
+	"case_expenses": true, "case_parties": true, "ethical_walls": true, "deadline_templates": true, "property_details": true, "criminal_details": true, "contract_details": true, "payment_milestones": true}
 
 // Everything that follows its matter's access.
 var matterChildren = []string{"court_hearings", "accident_details", "property_details", "family_details", "criminal_details", "contract_details", "case_parties", "client_requirements",
@@ -27,6 +27,14 @@ var matterChildren = []string{"court_hearings", "accident_details", "property_de
 
 // legalRetentionYears is the starting retention period of a closed file; the firm confirms it.
 const legalRetentionYears = 8
+
+var (
+	gstinRe  = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`)
+	panExact = regexp.MustCompile(`^[A-Z]{5}[0-9]{4}[A-Z]$`)
+)
+
+// decided: the conflict decisions that let work go ahead.
+func decided(status string) bool { return status == "clear" || status == "waived" }
 
 var cnrRe = regexp.MustCompile(`^[A-Za-z0-9]{16}$`)
 
@@ -63,7 +71,17 @@ func (h *Handler) legalCoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 		return after, nil
 	}
 	switch spec.Key {
+	case "accounts":
+		if g := strings.ToUpper(strings.TrimSpace(after.text("gstin"))); g != "" && !gstinRe.MatchString(g) {
+			return nil, refuse("gstin", "A GSTIN has 15 characters, like 33ABCDE1234F1Z5.")
+		}
+		if p := strings.ToUpper(strings.TrimSpace(after.text("pan"))); p != "" && !panExact.MatchString(p) {
+			return nil, refuse("pan", "A PAN has 10 characters, like ABCDE1234F.")
+		}
 	case "leads":
+		if op == "create" && !after.has("mobile") && !after.has("phone") && !after.has("email") {
+			return nil, refuse("mobile", "Add a mobile number or an email so the enquiry can be followed up.")
+		}
 		if after.text("source") == "advertisement" && before.text("source") != "advertisement" {
 			return nil, refuse("source", "Bar Council rules restrict advocates from advertising. Use Phone, Walk-in, Referral or Website.")
 		}
@@ -77,6 +95,9 @@ func (h *Handler) legalCoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 			return h.legalSet(ctx, tx, ws, "leads", after, map[string]any{"sendToQueue": false})
 		}
 	case "quotes":
+		if op == "update" && before.text("status") == "superseded" && a.Kind != "system" {
+			return nil, refuse("status", "This version was replaced by a newer one and can't be changed. Open the latest version.")
+		}
 		if after.text("status") == "accepted" && before.text("status") != "accepted" {
 			for _, n := range []struct{ key, msg string }{{"acceptedOn", "Enter the date the client accepted."}, {"acceptanceMethod", "Choose how the client accepted."},
 				{"engagementSignedOn", "Enter the date the engagement letter was signed."}, {"paymentTerms", "Choose the payment terms."}} {
@@ -118,7 +139,8 @@ func (h *Handler) runConflict(ctx context.Context, tx pgx.Tx, ws uuid.UUID, c *R
 			UNION ALL SELECT 'Client', name FROM crm.accounts WHERE workspace_id = $1 AND deleted_at IS NULL AND id::text <> $4 AND name ILIKE $2 AND COALESCE(type, '') <> 'partner'
 			UNION ALL SELECT 'Party (' || COALESCE(custom->>'partyRole', 'other') || ')', name FROM crm.object_records
 			 WHERE workspace_id = $1 AND object_key = 'case_parties' AND deleted_at IS NULL AND name ILIKE $2 AND COALESCE(custom->>'contactId', '') <> $3
-			LIMIT 25`, ws, like, c.text("contactId"), c.text("accountId"))
+			   AND COALESCE(custom->>'matterId', '') <> $5
+			LIMIT 25`, ws, like, c.text("contactId"), c.text("accountId"), c.text("matterId"))
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +153,8 @@ func (h *Handler) runConflict(ctx context.Context, tx pgx.Tx, ws uuid.UUID, c *R
 		}
 		rows.Close()
 	}
-	status := "clear"
+	// Nothing found still needs a person to say so (blueprint UC-3.6).
+	status := "pending"
 	if len(matches) > 0 {
 		status = "review_required"
 	}
@@ -157,7 +180,13 @@ func (h *Handler) conflictSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, a 
 	if op == "create" {
 		return h.runConflict(ctx, tx, ws, c)
 	}
+	if a.Kind != "system" && (decided(before.text("status")) || before.text("status") == "conflict_found") {
+		return nil, refuse("status", "This conflict decision is final and can't be changed. Run a new check if something changed.")
+	}
 	if st := c.text("status"); st != before.text("status") {
+		if sc := scopeFrom(ctx); a.Kind != "system" && sc != nil && !canEditBusiness(sc) {
+			return nil, refuse("status", "Only the main advocate decides a conflict check.")
+		}
 		if !c.has("decisionReason") {
 			return nil, refuse("decisionReason", "Write why you made this decision.")
 		}
@@ -181,9 +210,9 @@ func (h *Handler) legalConvertGate(ctx context.Context, tx pgx.Tx, ws, lead uuid
 	}
 	var open int
 	_ = tx.QueryRow(ctx, `SELECT count(*) FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'case_intakes' AND deleted_at IS NULL
-		AND custom->>'leadId' = $2 AND custom->>'conflictStatus' IN ('review_required', 'conflict_found')`, ws, lead.String()).Scan(&open)
+		AND custom->>'leadId' = $2 AND COALESCE(custom->>'conflictStatus', '') NOT IN ('clear', 'waived')`, ws, lead.String()).Scan(&open)
 	if open > 0 {
-		return refuse("lead", "A possible conflict of interest is waiting for an advocate's decision. Open the conflict check first.")
+		return refuse("lead", "The conflict check hasn't been decided yet (or found a conflict). The main advocate must mark it Clear or Waived first.")
 	}
 	return nil
 }
@@ -271,6 +300,13 @@ func (h *Handler) matterFromDeal(ctx context.Context, tx pgx.Tx, ws uuid.UUID, o
 	_ = tx.QueryRow(ctx, `SELECT id::text, `+numeric(`custom->>'total'`)+`, COALESCE(custom->>'acceptedOn', ''), COALESCE(custom->>'acceptanceMethod', ''), COALESCE(custom->>'engagementSignedOn', ''), COALESCE(custom->>'paymentTerms', ''), `+numeric(`custom->>'advanceAmount'`)+`
 		FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'quotes' AND deleted_at IS NULL
 		AND custom->>'opportunityId' = $2 AND status = 'accepted' ORDER BY updated_at DESC LIMIT 1`, ws, o.ID).Scan(&quote, &fee, &acceptedOn, &method, &engaged, &terms, &advance)
+	if intake != "" {
+		var cs string
+		_ = tx.QueryRow(ctx, `SELECT COALESCE(custom->>'conflictStatus', '') FROM crm.object_records WHERE id::text = $1`, intake).Scan(&cs)
+		if !decided(cs) {
+			return refuse("status", "The case intake's conflict check hasn't been cleared. The main advocate must decide it before the deal is won.")
+		}
+	}
 	if service == "" {
 		_ = tx.QueryRow(ctx, `SELECT COALESCE(custom->>'itemId', '') FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'line_items' AND deleted_at IS NULL AND custom->>'opportunityId' = $2 ORDER BY created_at LIMIT 1`, ws, o.ID).Scan(&service)
 	}
@@ -490,7 +526,39 @@ func deadlineDates(rule string, t time.Time) (earliest, due time.Time) {
 	return time.Time{}, time.Time{}
 }
 
-func (h *Handler) deadlineSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, r, m *Row) (*Row, error) {
+// deadlineRule: the firm's own period for a rule (deadline_templates), else the starting one.
+func (h *Handler) deadlineRule(ctx context.Context, tx pgx.Tx, ws uuid.UUID, rule string, t time.Time) (earliest, due time.Time, fromTemplate bool) {
+	var days, months, early *float64
+	err := tx.QueryRow(ctx, `SELECT NULLIF(custom->>'periodDays', '')::numeric, NULLIF(custom->>'periodMonths', '')::numeric, NULLIF(custom->>'earliestDays', '')::numeric
+		FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'deadline_templates' AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active' AND custom->>'ruleKey' = $2
+		ORDER BY updated_at DESC LIMIT 1`, ws, rule).Scan(&days, &months, &early)
+	if err != nil {
+		e, d := deadlineDates(rule, t)
+		return e, d, false
+	}
+	base := t
+	if early != nil {
+		earliest = t.AddDate(0, 0, int(*early))
+		if rule == "ni138_complaint" {
+			base = earliest
+		}
+	}
+	if months != nil {
+		due = base.AddDate(0, int(*months), 0)
+	}
+	if days != nil {
+		due = due.AddDate(0, 0, int(*days))
+		if months == nil {
+			due = base.AddDate(0, 0, int(*days))
+		}
+	}
+	return earliest, due, true
+}
+
+func (h *Handler) deadlineSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, a actorInfo, op string, before, r, m *Row) (*Row, error) {
+	if op == "update" && before.text("status") == "superseded" && a.Kind != "system" {
+		return nil, refuse("status", "This deadline was superseded and is kept as history.")
+	}
 	rule := firstNonEmpty(r.text("rule"), "custom")
 	if rule == "caveat" && (m.text("matterCategory") == "criminal" || m.text("caseKind") == "criminal") {
 		return nil, refuse("rule", "A CPC caveat doesn't apply to a criminal matter.")
@@ -499,21 +567,46 @@ func (h *Handler) deadlineSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, r,
 	if !r.has("status") {
 		set["status"] = "open"
 	}
-	trigger := r.text("triggerDate")
-	if len(trigger) >= 10 {
+	computed := ""
+	if trigger := r.text("triggerDate"); len(trigger) >= 10 && (op == "create" || trigger != before.text("triggerDate") || rule != before.text("rule")) {
 		if t, err := time.Parse("2006-01-02", trigger[:10]); err == nil {
-			e, d := deadlineDates(rule, t)
+			e, d, _ := h.deadlineRule(ctx, tx, ws, rule, t)
 			if !d.IsZero() {
-				set["dueDate"] = d.Format("2006-01-02")
+				computed = d.Format("2006-01-02")
+				set["dueDate"] = computed
 			} else if !r.has("dueDate") {
 				return nil, refuse("dueDate", "Enter the due date.")
 			}
 			if !e.IsZero() {
 				set["earliestDate"] = e.Format("2006-01-02")
-				if done := r.text("doneOn"); done != "" && done[:10] < e.Format("2006-01-02") {
-					return nil, refuse("doneOn", "Too early: this can't be filed before "+e.Format("2 Jan 2006")+".")
-				}
 			}
+		}
+	}
+	if e := firstNonEmpty(asString(set["earliestDate"]), r.text("earliestDate")); e != "" {
+		if done := r.text("doneOn"); done != "" && done[:10] < e[:10] {
+			return nil, refuse("doneOn", "Too early under the firm's rule for this deadline: not before "+e[:10]+". Change the rule if the advocate decides otherwise.")
+		}
+	}
+	// Any computed or changed date is unconfirmed until the advocate confirms it.
+	newDue := firstNonEmpty(computed, r.text("dueDate"))
+	if op == "update" && before.has("dueDate") && newDue != before.text("dueDate") {
+		if computed == "" && (!r.has("changeReason") || r.text("changeReason") == before.text("changeReason")) {
+			return nil, refuse("changeReason", "Say why the date is changing; the old date is kept.")
+		}
+		who := "system"
+		if a.ID != nil {
+			who = h.labelOf(ctx, tx, ws, "users", a.ID.String())
+		}
+		set["history"] = strings.TrimSpace(r.text("history") + "\n" + fmt.Sprintf("%s: %s → %s by %s. %s", today(), before.text("dueDate"), newDue, firstNonEmpty(who, "someone"), r.text("changeReason")))
+		set["confirmed"] = false
+	}
+	if op == "create" && computed != "" && !isTrue(r.Values["confirmed"]) {
+		set["confirmed"] = false
+	}
+	if isTrue(r.Values["confirmed"]) && !isTrue(before.Values["confirmed"]) && set["confirmed"] == nil {
+		set["confirmedOn"] = today()
+		if a.ID != nil {
+			set["confirmedBy"] = a.ID.String()
 		}
 	}
 	if r.has("doneOn") && r.text("status") == "open" {
@@ -589,6 +682,16 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 		return h.conflictSaved(ctx, tx, ws, a, op, before, after)
 	}
 	if spec.Key == "case_intakes" {
+		if after.has("serviceId") && after.text("serviceId") != before.text("serviceId") {
+			var st string
+			_ = tx.QueryRow(ctx, `SELECT COALESCE(status, 'active') FROM crm.object_records WHERE id::text = $1 AND workspace_id = $2`, after.text("serviceId"), ws).Scan(&st)
+			if st != "active" {
+				return nil, refuse("serviceId", "This service is no longer offered. Pick another.")
+			}
+		}
+		if op == "update" && after.has("opportunityId") && after.text("opportunityId") != before.text("opportunityId") && !decided(after.text("conflictStatus")) {
+			return nil, refuse("opportunityId", "Decide the conflict check (Clear or Waived) before this intake becomes a deal.")
+		}
 		if op == "create" {
 			names := []string{}
 			if after.has("opponents") {
@@ -631,7 +734,44 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 	if err != nil {
 		return nil, refuse("matterId", "Pick the matter.")
 	}
+	// Everything in a matter belongs to the matter's owner, so access follows the matter, not
+	// whoever typed it in (blueprint G11).
+	if op == "create" && spec.Key != "ethical_walls" && m.has("ownerId") && after.text("ownerId") != m.text("ownerId") {
+		if after, err = h.legalSet(ctx, tx, ws, spec.Key, after, map[string]any{"ownerId": m.text("ownerId")}); err != nil {
+			return nil, err
+		}
+	}
 	switch spec.Key {
+	case "ethical_walls":
+		if sc := scopeFrom(ctx); a.Kind != "system" && sc != nil && !canEditBusiness(sc) {
+			return nil, refuse("userId", "Only the main advocate sets or lifts an ethical wall.")
+		}
+		if op == "create" && !after.has("status") {
+			if after, err = h.legalSet(ctx, tx, ws, spec.Key, after, map[string]any{"status": "active"}); err != nil {
+				return nil, err
+			}
+		}
+		_ = shared.WriteAudit(ctx, tx, a.audit(ws, "legal.ethical_wall."+op, "ethical_walls", ptrUUID(after.uuid()), nil, map[string]any{"matterId": m.ID, "userId": after.text("userId"), "status": after.text("status")}))
+		return after, nil
+	case "case_parties":
+		if op == "create" && strings.TrimSpace(after.Title) != "" && m.text("status") != "closed" {
+			// A new party on a live matter: search again and tell the primary advocate.
+			c, err := h.legalMake(ctx, tx, ws, "conflict_checks", map[string]any{"name": "Conflict check — new party " + after.Title, "matterId": m.ID, "contactId": m.text("contactId"),
+				"accountId": m.text("accountId"), "searchedNames": after.Title, "ownerId": m.text("ownerId")})
+			if err != nil {
+				return nil, err
+			}
+			if _, err := h.runConflict(ctx, tx, ws, c); err != nil {
+				return nil, err
+			}
+			to := m.id("primaryAdvocateId")
+			if to == uuid.Nil {
+				to = m.id("ownerId")
+			}
+			if b, ok := businessOf(ctx, tx, ws); ok && to != uuid.Nil {
+				h.notify(ctx, tx, ws, to, "legal.conflict_recheck", "Conflict check for a new party", after.Title+" was added to "+m.Title+". Review the check.", b.link("conflict_checks/"+c.ID), a.ID)
+			}
+		}
 	case "advocate_assignments":
 		return h.assignmentSaved(ctx, tx, ws, a, op, before, after, m)
 	case "accident_details", "family_details":
@@ -639,7 +779,7 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 			return nil, refuse("guardianConsent", "A minor is involved: add the guardian and confirm their consent.")
 		}
 	case "legal_deadlines":
-		if after, err = h.deadlineSaved(ctx, tx, ws, after, m); err != nil {
+		if after, err = h.deadlineSaved(ctx, tx, ws, a, op, before, after, m); err != nil {
 			return nil, err
 		}
 	case "legal_notices":
@@ -685,6 +825,9 @@ func (h *Handler) legalMoreSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s
 				return nil, err
 			}
 		} else if st != before.text("status") && st == "verified" && a.ID != nil {
+			if after.text("createdBy") == a.ID.String() {
+				return nil, refuse("status", "Someone other than the person who added a document must verify it.")
+			}
 			if after, err = h.legalSet(ctx, tx, ws, "legal_documents", after, map[string]any{"verifiedBy": a.ID.String(), "verifiedOn": today()}); err != nil {
 				return nil, err
 			}
@@ -743,6 +886,12 @@ func (h *Handler) matterGate(ctx context.Context, tx pgx.Tx, ws uuid.UUID, op st
 	if c := m.text("cnrNumber"); c != "" && !cnrRe.MatchString(c) {
 		return refuse("cnrNumber", "A CNR number has 16 letters and digits.")
 	}
+	if before.text("status") == "closed" && m.text("status") != "closed" && op == "update" {
+		if !m.has("reopenReason") || m.text("reopenReason") == before.text("reopenReason") {
+			return refuse("reopenReason", "Say why the matter is being reopened (appeal, execution…).")
+		}
+		return nil
+	}
 	if m.text("status") != "closed" || before.text("status") == "closed" {
 		return nil
 	}
@@ -774,6 +923,9 @@ func (h *Handler) matterGate(ctx context.Context, tx pgx.Tx, ws uuid.UUID, op st
 // legalDeleteGate: a file on legal hold, or still inside its retention period, can't be deleted;
 // nor can anything inside it, or the client it belongs to while on hold.
 func (h *Handler) legalDeleteGate(ctx context.Context, tx pgx.Tx, ws uuid.UUID, key string, r *Row) error {
+	if (key == "legal_deadlines" || key == "conflict_checks") && h.legalTrade(ctx, tx, ws) {
+		return shared.NewError(http.StatusUnprocessableEntity, "kept_as_history", "Deadlines and conflict decisions are never deleted. Mark a deadline Superseded instead.")
+	}
 	var held, keep int
 	switch {
 	case key == "legal_matters":

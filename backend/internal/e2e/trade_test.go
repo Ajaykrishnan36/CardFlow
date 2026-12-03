@@ -70,7 +70,7 @@ func TestIndustryAndBusinessType(t *testing.T) {
 
 	// A matter and its hearings.
 	client := create(t, boss, ws, "contacts", map[string]any{"firstName": "Ravi", "lastName": "Shankar", "mobile": "9840011223"})
-	lead := create(t, boss, ws, "leads", map[string]any{"lastName": "Prakash", "legalServiceType": "litigation", "matterCategory": "property"})
+	lead := create(t, boss, ws, "leads", map[string]any{"lastName": "Prakash", "mobile": "9840011224", "legalServiceType": "litigation", "matterCategory": "property"})
 	if l := get(t, boss, ws, "leads", lead); l["matterCategory"] != "property" {
 		t.Fatalf("the lead keeps the matter category: %v", l)
 	}

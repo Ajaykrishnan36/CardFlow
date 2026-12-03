@@ -129,6 +129,40 @@ func legalMoreObjects() []ObjectDefinition {
 	}
 }
 
+// legalBlueprintObjects: ethical walls and editable deadline periods (D-187).
+func legalBlueprintObjects() []ObjectDefinition {
+	rule := opts("ni138_notice", "S.138 NI Act: demand notice", "ni138_complaint", "S.138 NI Act: complaint", "caveat", "S.148A CPC: caveat", "section80", "S.80 CPC: notice to Government",
+		"commercial_ws", "Commercial: written statement", "commercial_appeal", "Commercial: appeal", "civil_appeal", "High Court appeal", "custom", "Other")
+	return []ObjectDefinition{
+		{Key: "ethical_walls", Module: "legal", Singular: "Ethical wall", Plural: "Ethical walls", Icon: "shield-off", Prefix: "WALL",
+			Description: "Keeps a named person out of one matter, whatever their role allows. Only the main advocate sets or lifts it.",
+			ObjectBody: ObjectBody{NameLabel: "Wall", StatusLabel: "Status", Statuses: []StatusOption{st("active", "Active", "danger"), st("lifted", "Lifted", "neutral")},
+				Fields: []ObjectField{ofReq(ofLookup("matterId", "Matter", "legal_matters")), ofReq(ofLookup("userId", "Kept out", "users")), ofReq(of("reason", "Reason", "textarea"))}}},
+		{Key: "deadline_templates", Module: "legal", Singular: "Deadline rule", Plural: "Deadline rules", Icon: "alarm-clock", Prefix: "DRL",
+			Description: "The periods the CRM uses to work out a deadline. They are data, not law: an advocate checks each one and every date it computes.",
+			ObjectBody: ObjectBody{NameLabel: "Rule", StatusLabel: "Status", Statuses: []StatusOption{st("active", "In use", "success"), st("inactive", "Not used", "neutral")},
+				Fields: []ObjectField{ofReq(ofSelect("ruleKey", "Applies to", rule)), of("periodDays", "Period (days)", "number"), of("periodMonths", "Period (months)", "number"),
+					of("earliestDays", "Not before (days after trigger)", "number"), of("source", "Source", "text"), of("lastCheckedOn", "Last checked by a lawyer", "date"), of("checkedBy", "Checked by", "text")}}},
+	}
+}
+
+// legalBlueprintUpgrades: the fields the validation blueprint asked for (D-187).
+func legalBlueprintUpgrades() map[string]objectUpgrade {
+	return map[string]objectUpgrade{
+		"conflict_checks": {fields: []ObjectField{ofLookup("matterId", "Matter", "legal_matters")},
+			statuses: []StatusOption{st("pending", "Awaiting decision", "warning"), st("waived", "Waived with reason", "primary")}},
+		"legal_deadlines": {fields: []ObjectField{of("confirmed", "Confirmed by the advocate", "boolean"), ofLookup("confirmedBy", "Confirmed by", "users"), of("confirmedOn", "Confirmed on", "date"),
+			of("changeReason", "Why the date changed", "textarea"), of("history", "Date history (kept automatically)", "textarea")},
+			statuses: []StatusOption{st("superseded", "Superseded", "neutral")}},
+		"legal_matters": {fields: []ObjectField{of("reopenReason", "Why it was reopened", "textarea")}},
+	}
+}
+
+// legalConflictOptions: an intake shows when its check awaits a decision or was waived (D-187).
+func legalConflictOptions() map[string]objectUpgrade {
+	return map[string]objectUpgrade{"case_intakes": {options: map[string][]Option{"conflictStatus": {{Value: "waived", Label: "Waived with reason"}, {Value: "pending", Label: "Awaiting decision"}}}}}
+}
+
 // legalAcceptUpgrades: what must be recorded when a client accepts a quote.
 func legalAcceptUpgrades() map[string]objectUpgrade {
 	only := func(f ObjectField) ObjectField { f.Only = "legal"; return f }

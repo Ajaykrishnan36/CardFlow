@@ -346,6 +346,37 @@ func (h *Handler) handleDeleteContactRole(w http.ResponseWriter, r *http.Request
 
 // teamMemberSQL: true when one of the given people is on the record's team. `owners` is a
 // SQL placeholder holding the viewer and everyone in the roles below theirs.
+// wallSQL keeps a walled person out of a matter and everything in it (blueprint T-17). The
+// viewer is the first id of the owners list (OwnersFor puts the member first).
+func wallSQL(spec *objectSpec, owners string) string {
+	matter := ""
+	switch {
+	case spec.Key == "legal_matters":
+		matter = "t.id::text"
+	case spec.Custom && wallChild[spec.Key]:
+		matter = "t.custom->>'matterId'"
+	default:
+		return "true"
+	}
+	return `NOT EXISTS (SELECT 1 FROM crm.object_records ew WHERE ew.workspace_id = t.workspace_id AND ew.object_key = 'ethical_walls' AND ew.deleted_at IS NULL
+		AND COALESCE(ew.status, 'active') = 'active' AND ew.custom->>'matterId' = ` + matter + ` AND ew.custom->>'userId' = ((` + owners + `)::uuid[])[1]::text)`
+}
+
+var wallChild = func() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range matterChildren {
+		m[k] = true
+	}
+	m["conflict_checks"] = true
+	return m
+}()
+
+// visibleSQL: own records, those of roles below, records whose team the viewer is on, and no
+// matter the viewer is walled from.
+func visibleRowSQL(spec *objectSpec, owners string) string {
+	return "((t.owner_id = ANY(" + owners + "::uuid[]) OR " + teamMemberSQL(spec, owners) + ") AND " + wallSQL(spec, owners) + ")"
+}
+
 func teamMemberSQL(spec *objectSpec, owners string) string {
 	return `EXISTS (SELECT 1 FROM crm.record_team_members rtm WHERE rtm.workspace_id = t.workspace_id AND rtm.object_key = '` + spec.Key +
 		`' AND rtm.record_id = t.id AND rtm.identity_id = ANY(` + owners + `::uuid[]))`

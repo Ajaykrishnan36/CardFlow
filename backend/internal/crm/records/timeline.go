@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"cardflow-backend/internal/crm/identity"
 	"cardflow-backend/internal/crm/shared"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -566,6 +567,10 @@ func (h *Handler) fileAccess(r *http.Request, need string) (*FileInfo, []byte, *
 		return nil, nil, nil, uuid.Nil, shared.NotFound("file_not_found")
 	}
 	if _, _, err := h.getRow(r.Context(), h.store.Pool, sc.WS, spec, recordID, sc.OwnersFor(object, actor(r))); err != nil {
+		me, fileID := actor(r), uuid.MustParse(f.ID)
+		meta := identity.Meta(r)
+		_ = shared.WriteAudit(r.Context(), h.store.Pool, shared.AuditEvent{WorkspaceID: &sc.WS, ActorID: &me, Action: "file.access_denied", EntityType: "file", EntityID: &fileID,
+			After: map[string]any{"object": object, "recordId": recordID.String(), "need": need}, IP: meta.IP, RequestID: meta.RequestID})
 		return nil, nil, nil, uuid.Nil, shared.NotFound("file_not_found")
 	}
 	return &f, data, spec, recordID, nil

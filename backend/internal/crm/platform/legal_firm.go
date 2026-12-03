@@ -100,6 +100,8 @@ func legalFirmRoles(ctx context.Context, tx pgx.Tx, ws uuid.UUID) error {
 		for _, k := range caseKeys {
 			r.Objects[k], r.Rows[k] = work, map[string]string{"scope": "team"}
 		}
+		// Conflict decisions are the main advocate's; others may read their own checks.
+		r.Objects["conflict_checks"] = read
 		for _, k := range refKeys {
 			r.Objects[k], r.Rows[k] = read, map[string]string{"scope": "workspace"}
 		}
