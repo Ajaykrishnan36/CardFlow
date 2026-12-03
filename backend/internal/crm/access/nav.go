@@ -123,6 +123,7 @@ func WorkspaceNav(code string, e *Effective, hasSupport bool) []NavItem {
 	if e.HasCapability(CapAccessManage) || e.HasCapability(CapMembersManage) {
 		nav = append(nav,
 			NavItem{Key: "business", Label: "Business profile", Path: base + "/settings/business", Icon: "store", Group: "Settings", Available: true},
+			NavItem{Key: "whatsapp", Label: "WhatsApp", Path: base + "/settings/whatsapp", Icon: "message-circle", Group: "Settings", Available: true},
 			NavItem{Key: "admin", Label: "Users & access", Path: base + "/settings/access", Icon: "shield-check", Group: "Settings", Available: true},
 			NavItem{Key: "teams", Label: "Teams", Path: base + "/settings/teams", Icon: "users", Group: "Settings", Available: true},
 		)

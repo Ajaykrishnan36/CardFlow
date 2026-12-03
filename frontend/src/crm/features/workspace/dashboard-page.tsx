@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { UnlockWhatsAppBanner } from '@crm/features/whatsapp/whatsapp-settings-page';
 import { EditLayoutButton, useLayout, type Device } from '@crm/features/shell/ui-layout';
 import { arrange, isHidden, DASHBOARD_SECTIONS, SUMMARY_TILES } from '../../../navigation/layout-items';
 import { useQuery } from '@tanstack/react-query';
@@ -95,6 +96,7 @@ function DashboardView({ code, workspaceName, readable }: { code: string; worksp
         ) : null}
       </div>
 
+      {code ? <UnlockWhatsAppBanner code={code} base={scope.routeBase} /> : null}
       {(creatable.length || isAdmin) && !isHidden(layout, 'section:quick') ? (
         <nav aria-label={t('workspaceApp.dashboard.quickActions')} className="-mt-2 mb-6 flex flex-wrap items-center gap-2">
           {creatable.map((o) => (

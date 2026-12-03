@@ -2044,6 +2044,20 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
 - **Not built:** client portal, eCourts sync, e-signature, external storage, real WhatsApp/SMS.
   "Request missing documents" marks items requested and copies the message for a person to send.
 
+### D-186: WhatsApp chat on records
+
+- Each business connects its own WhatsApp Business number (Meta Cloud API). Today by pasting the
+  test number's IDs and token on Settings › WhatsApp; Embedded Signup appears only when the server
+  has `META_APP_ID` and `META_ES_CONFIG_ID` and Meta has approved the app as a Tech Provider.
+- Tokens are stored encrypted and never returned. One webhook serves all businesses; the receiving
+  phone number id picks the business. Signatures are checked with `META_APP_SECRET`; each event is
+  processed once.
+- The chat sits on leads, contacts, accounts, deals and quotes, keyed by the number. Free text,
+  products and quote PDFs go inside the 24-hour window; outside it, text goes through the CRM's own
+  `cogniz_message` template once Meta approves it, and a quote goes as a note first.
+- Replies from unknown numbers become leads. Ticks only move forward. Meta's common errors are shown
+  in plain words (131030 test list, 131026 not on WhatsApp).
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

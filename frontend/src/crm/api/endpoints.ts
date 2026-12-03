@@ -1802,6 +1802,28 @@ export function legalApi(code: string) {
   };
 }
 
+export interface WaTemplate { name: string; language: string; category: string; status: string; params: number }
+export interface WaStatus {
+  connected: boolean; status?: string; displayPhone?: string; businessName?: string; connectedVia?: string; webhookSubscribed?: boolean; lastError?: string;
+  templates?: WaTemplate[]; messageTemplate?: string; canManage?: boolean; webhookReady?: boolean; embeddedSignup?: { appId: string; configId: string; version: string };
+}
+export interface WaMessage { id: string; direction: 'in' | 'out'; kind: string; body: string; template?: string; mediaName?: string; hasMedia: boolean; status: string; errorCode?: number; errorText?: string; at: string; by?: string }
+export interface WaChat { connected: boolean; phone: string; messages: WaMessage[]; windowOpen?: boolean; windowEndsAt?: string; notOnWhatsApp?: boolean; account?: { displayPhone: string; status: string; templates: WaTemplate[]; messageTemplate?: string } }
+
+export function waApi(code: string) {
+  const base = `/w/${enc(code)}`;
+  return {
+    status: () => api<WaStatus>(`${base}/whatsapp`),
+    connect: (body: { phoneNumberId: string; wabaId?: string; token?: string; code?: string }) => api<WaStatus>(`${base}/whatsapp/connect`, { method: 'POST', body }),
+    check: () => api<WaStatus>(`${base}/whatsapp/check`, { method: 'POST', body: {} }),
+    disconnect: () => api<WaStatus>(`${base}/whatsapp/disconnect`, { method: 'POST', body: {} }),
+    chat: (object: string, id: string) => api<WaChat>(`${base}/crm/${enc(object)}/${enc(id)}/whatsapp`),
+    send: (object: string, id: string, body: { text?: string; template?: string; language?: string; params?: string[]; quoteId?: string; productId?: string }) =>
+      api<{ id: string }>(`${base}/crm/${enc(object)}/${enc(id)}/whatsapp`, { method: 'POST', body }),
+    mediaUrl: (id: string) => `${API_BASE}${base}/whatsapp/media/${enc(id)}`
+  };
+}
+
 export const sharedDocApi = {
   quote: (token: string) => api<SharedQuote>(`/public/shared/${enc(token)}`)
 };

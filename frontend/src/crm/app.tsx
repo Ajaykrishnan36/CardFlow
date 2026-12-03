@@ -79,6 +79,7 @@ const UsersPage = lazy(() => import('@crm/features/users/users-page').then((m) =
 const UserDetailPage = lazy(() => import('@crm/features/users/user-detail-page').then((m) => ({ default: m.UserDetailPage })));
 const AuditPage = lazy(() => import('@crm/features/audit/audit-page').then((m) => ({ default: m.AuditPage })));
 const CourtDiaryPage = lazy(() => import('@crm/features/legal/court-diary-page').then((m) => ({ default: m.CourtDiaryPage })));
+const WhatsAppSettingsPage = lazy(() => import('@crm/features/whatsapp/whatsapp-settings-page').then((m) => ({ default: m.WhatsAppSettingsPage })));
 const InsuranceReportPage = lazy(() => import('@crm/features/insurance/insurance-report-page').then((m) => ({ default: m.InsuranceReportPage })));
 const SharedQuotePage = lazy(() => import('@crm/features/insurance/shared-quote-page').then((m) => ({ default: m.SharedQuotePage })));
 const IntegrationsPage = lazy(() => import('@crm/features/integrations/integrations-page').then((m) => ({ default: m.IntegrationsPage })));
@@ -229,6 +230,7 @@ function workspaceRoutes(prefix: string) {
               <Route path="settings/access" element={<WorkspaceAccessPage />} />
               <Route path="settings/billing" element={<BillingPage />} />
               <Route path="settings/business" element={<BusinessProfilePage />} />
+              <Route path="settings/whatsapp" element={<WhatsAppSettingsPage />} />
               <Route path="cards" element={<CardsPage />} />
               <Route path="forecasts" element={<ForecastPage />} />
               <Route path="pipeline" element={<PipelinePage />} />

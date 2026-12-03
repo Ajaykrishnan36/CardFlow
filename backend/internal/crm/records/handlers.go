@@ -187,6 +187,13 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/insurance/book-template.csv", h.handleBookTemplate)
 	r.Get("/insurance/report", h.handleInsuranceReport)
 	r.Get("/legal/diary", h.handleLegalDiary)
+	r.Get("/whatsapp", h.handleWaStatus)
+	r.Post("/whatsapp/connect", h.handleWaConnect)
+	r.Post("/whatsapp/check", h.handleWaCheck)
+	r.Post("/whatsapp/disconnect", h.handleWaDisconnect)
+	r.Get("/whatsapp/media/{mid}", h.handleWaMedia)
+	r.Get("/crm/{object}/{id}/whatsapp", h.handleWaChat)
+	r.Post("/crm/{object}/{id}/whatsapp", h.handleWaSend)
 	r.Get("/legal/services/{id}", h.handleLegalService)
 	r.Post("/legal/hearings/{id}/notify", h.handleNotifyAdvocate)
 	r.Post("/legal_matters/{id}/request-documents", h.handleRequestDocuments)
@@ -268,6 +275,8 @@ func (h *Handler) PublicRoutes(r chi.Router) {
 	r.Get("/public/unsubscribe/{token}", h.HandleUnsubscribe)
 	r.Post("/public/unsubscribe/{token}", h.HandleUnsubscribe)
 	r.Get("/public/shared/{token}", h.HandleSharedDocument)
+	r.Get("/public/whatsapp/webhook", h.HandleWaWebhookVerify)
+	r.Post("/public/whatsapp/webhook", h.HandleWaWebhook)
 }
 
 func (h *Handler) workspace(ctx context.Context) (uuid.UUID, error) {

@@ -30,6 +30,7 @@ import { layoutHref, listHref, recordHref, scopedLookupHref, useRecordScope } fr
 import { RunWorkflowButton } from './run-workflow';
 import { ShareQuoteButton } from '@crm/features/insurance/share-quote-button';
 import { RequestDocumentsButton, ServicePanel } from '@crm/features/legal/legal-actions';
+import { WhatsAppChatCard, hasWhatsAppChat } from '@crm/features/whatsapp/whatsapp-chat-card';
 import { isForbidden, RecordNoAccess } from './record-states';
 import { ChecklistCard } from './checklist-card';
 import {
@@ -629,6 +630,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
         </div>
 
         <aside className="min-w-0 space-y-4">
+          {inWorkspace && hasWhatsAppChat(object) ? <WhatsAppChatCard object={object} id={id} recordTitle={record.title} /> : null}
           {/* Activity sits on the right, next to the record (D-177), on every record page. */}
           <Card className="crm-rise overflow-hidden">
             <div className="flex items-center justify-between border-b px-4 py-3">
