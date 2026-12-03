@@ -29,7 +29,7 @@ const StandardSetupKey = "standard_crm"
 var StandardModules = []string{
 	"leads", "accounts", "contacts", "opportunities", "tasks", "calendar", "notes", "files",
 	"communications", "tickets", "catalog", "subscriptions", "workflows", "reports",
-	"finance", "sales_docs", "knowledge", "cards", "dealership", "insurance", "salon", "real_estate", "legal",
+	"finance", "sales_docs", "knowledge", "cards", "dealership", "insurance", "salon", "real_estate", "legal", "furniture",
 	"care", "memberships", "inventory", "reservations", "checklists",
 }
 
@@ -296,7 +296,7 @@ func CreateBusinessTx(ctx context.Context, tx pgx.Tx, creator uuid.UUID, setupID
 	if _, err := tx.Exec(ctx, `UPDATE crm.workspaces SET created_by_identity = $2, origin = 'self_serve', profile = $3 WHERE id = $1`, wsID, creator, rawProfile); err != nil {
 		return uuid.Nil, "", err
 	}
-	if err := tradeAccessDefaults(ctx, tx, wsID, in.Industry); err != nil {
+	if err := tradeAccessDefaults(ctx, tx, wsID, in.Industry+" "+in.BusinessType); err != nil {
 		return uuid.Nil, "", err
 	}
 	var membershipID uuid.UUID
@@ -438,6 +438,10 @@ func (h *Handler) createBusiness(ctx context.Context, me uuid.UUID, idemKey stri
 		if err != nil {
 			return 0, nil, err
 		}
+		// A trade's starting records (a furniture shop's category tree, D-190).
+		if AfterTradeSetup != nil {
+			AfterTradeSetup(ctx, wsID)
+		}
 		if pending {
 			// Nothing opens yet: the owner approves it, then its URL is sent (D-161).
 			var name, slug string
@@ -520,6 +524,10 @@ func (h *Handler) handleSaveSelfServe(w http.ResponseWriter, r *http.Request) {
 	shared.WriteJSON(w, http.StatusOK, in)
 }
 
+// AfterTradeSetup is set by the record engine: it adds a new business's starting records for
+// its trade (D-190). nil = nothing to add.
+var AfterTradeSetup func(ctx context.Context, workspaceID uuid.UUID)
+
 // AfterBusinessCreated is set by the server: it gives a new business its public listing
 // in the directory (D-105). nil = no directory on this server.
 var AfterBusinessCreated func(ctx context.Context, creator, workspaceID uuid.UUID, in CreateBusinessInput)
@@ -531,6 +539,9 @@ var AfterBusinessCreated func(ctx context.Context, creator, workspaceID uuid.UUI
 func tradeAccessDefaults(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, industry string) error {
 	if strings.Contains(strings.ToLower(industry), "legal") {
 		return legalFirmDefaults(ctx, tx, wsID)
+	}
+	if strings.Contains(strings.ToLower(industry), "furniture") {
+		return furnitureShopRoles(ctx, tx, wsID)
 	}
 	if !strings.EqualFold(strings.TrimSpace(industry), "insurance") {
 		return nil

@@ -2111,6 +2111,20 @@ Built after the catalogue run of 2026-11-19, on the insurance pack (D-148, D-183
 - Admins (and the owner) see every member with counts and open anyone's list; a manager sees
   their team; everyone else sees only their own ("My work"). Done items never show.
 
+### D-190: Furniture showroom pack, phase 1
+
+- A business whose industry or business type says Furniture gets the furniture pack (the pack
+  match now reads the business type too).
+- Products get furniture fields: brand, model, category, product type, size in cm (inches worked
+  out), seats, bed size, material, finish, upholstery, storage, assembly, packing, delivery days,
+  MRP, floor price, margin and margin % (worked out from cost), HSN, warranty per part, display.
+- A three-level category tree is created with the shop (Living room › Sofas › L-shape…).
+- Build variants makes one product per size × colour × material × fabric with its own SKU and
+  price (base + extra per option); running it again adds only what is missing.
+- Roles: Sales executive, Service executive, Delivery person, Accountant. Cost, floor price and
+  margin are hidden from sales and delivery; the accountant reads and changes nothing.
+- A product on a quote or order can't be deleted, only discontinued; barcodes are unique.
+
 ## Seed
 
 - Local/dev: platform workspace `platform`, system roles, owner `ajay@gmail.com` / `Ajay1234`.

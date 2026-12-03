@@ -31,6 +31,7 @@ import { RunWorkflowButton } from './run-workflow';
 import { ShareQuoteButton } from '@crm/features/insurance/share-quote-button';
 import { ECourtsButton, PortalLinkButton, RequestDocumentsButton, ServicePanel } from '@crm/features/legal/legal-actions';
 import { WhatsAppChatCard, hasWhatsAppChat } from '@crm/features/whatsapp/whatsapp-chat-card';
+import { BuildVariantsButton } from '@crm/features/furniture/variants-button';
 import { isForbidden, RecordNoAccess } from './record-states';
 import { ChecklistCard } from './checklist-card';
 import {
@@ -431,6 +432,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
             <RunWorkflowButton object={object} id={id} disabled={editing} />
             {object === 'contracts' ? <RenewContractButton record={record} disabled={editing} /> : null}
             {inWorkspace && object === 'quotes' ? <ShareQuoteButton record={record} disabled={editing} /> : null}
+            {inWorkspace && object === 'catalog_items' ? <BuildVariantsButton record={record} disabled={editing} /> : null}
             {inWorkspace && object === 'legal_matters' ? <RequestDocumentsButton record={record} disabled={editing} /> : null}
             {inWorkspace && object === 'legal_matters' ? <PortalLinkButton record={record} disabled={editing} /> : null}
             {inWorkspace && object === 'legal_matters' ? <ECourtsButton record={record} /> : null}

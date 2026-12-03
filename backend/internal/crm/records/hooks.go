@@ -21,6 +21,9 @@ func (h *Handler) afterSave(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 		if err := h.legalDeleteGate(ctx, tx, ws, spec.Key, before); err != nil {
 			return nil, err
 		}
+		if err := h.furnitureDeleteGate(ctx, tx, ws, spec.Key, before); err != nil {
+			return nil, err
+		}
 	}
 	// The currency step's own write comes back here: nothing more to do for it.
 	if a.Source == sourceCurrency {
@@ -48,6 +51,14 @@ func (h *Handler) afterSave(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 		if after, err = h.inheritLines(ctx, tx, ws, spec, after); err != nil {
 			return nil, err
 		}
+	}
+	if spec.Key == "catalog_items" {
+		if after, err = h.furnitureSaved(ctx, tx, ws, a, op, before, after); err != nil {
+			return nil, err
+		}
+	}
+	if spec.Key == "product_categories" {
+		return h.categorySaved(ctx, tx, ws, a, op, before, after)
 	}
 	if spec.Key == "leads" || spec.Key == "opportunities" || spec.Key == "quotes" || spec.Key == "accounts" {
 		if after, err = h.legalCoreSaved(ctx, tx, ws, spec, a, op, before, after); err != nil {

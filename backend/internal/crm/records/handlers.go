@@ -190,6 +190,7 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/insurance/report", h.handleInsuranceReport)
 	r.Get("/legal/diary", h.handleLegalDiary)
 	r.Get("/work", h.handleTeamWork)
+	r.Post("/catalog_items/{id}/variants", h.handleBuildVariants)
 	r.Get("/legal/workload", h.handleLegalWorkload)
 	r.Get("/whatsapp", h.handleWaStatus)
 	r.Post("/whatsapp/connect", h.handleWaConnect)

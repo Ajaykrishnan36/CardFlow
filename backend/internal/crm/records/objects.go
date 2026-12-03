@@ -552,6 +552,9 @@ func upgradeStandardObjects(ctx context.Context, tx pgx.Tx) error {
 	if err := applyObjectUpgrades(ctx, tx, "objects:legal-v6", legalExtraUpgrades()); err != nil {
 		return err
 	}
+	if err := applyObjectUpgrades(ctx, tx, "objects:furniture-v1", furnitureUpgrades()); err != nil {
+		return err
+	}
 	if err := applyObjectUpgrades(ctx, tx, "objects:insurance-v2", insuranceUpgrades()); err != nil {
 		return err
 	}
@@ -1030,6 +1033,10 @@ func (h *Handler) LoadObjects(ctx context.Context) error {
 	if err := h.grantPackAccess(ctx, "access:legal-v4", []string{"data_breaches", "time_entries", "legal_requests"}); err != nil {
 		return err
 	}
+	if err := h.grantPackAccess(ctx, "access:furniture-v1", []string{"product_categories"}); err != nil {
+		return err
+	}
+	furnitureHandler = h
 	common := []string{}
 	for _, d := range append(careObjects(), commonOpsObjects()...) {
 		common = append(common, d.Key)

@@ -112,6 +112,7 @@ var ModuleCatalog = []ModuleInfo{
 	{Key: "insurance", Label: "Insurance", Description: "For insurance agents: policies, the premium schedule, renewals and commission expected against received.", Group: "Industry packs"},
 	{Key: "salon", Label: "Salon", Description: "For beauty parlours: product stock with batch and expiry, kits and their bookings, client packages.", Group: "Industry packs"},
 	{Key: "legal", Label: "Legal", Description: "For advocates, lawyers and law firms: client matters with court and case number, hearings with the next date, and reminders the day before.", Group: "Industry packs"},
+	{Key: "furniture", Label: "Furniture", Description: "For furniture showrooms: products with sizes, materials and warranty per part, variants, categories, and roles for sales, service and delivery.", Group: "Industry packs"},
 	{Key: "real_estate", Label: "Real estate", Description: "For developers and brokers: units and listings, holds and bookings, site visits.", Group: "Industry packs"},
 	{Key: "forms", Label: "Forms", Description: "Multi-step public and internal forms.", Group: "Engagement"},
 	{Key: "submissions", Label: "Submissions", Description: "Form submissions with review and approvals.", Group: "Engagement"},

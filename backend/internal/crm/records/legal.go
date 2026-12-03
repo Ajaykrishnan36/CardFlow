@@ -29,7 +29,7 @@ var legalCategories = opts("civil", "Civil", "criminal", "Criminal", "family", "
 var matterClosed = map[string]bool{"won": true, "lost": true, "settled": true, "withdrawn": true, "closed": true}
 
 func legalObjects() []ObjectDefinition {
-	return append(append(legalCoreObjects(), legalMoreObjects()...), legalBlueprintObjects()...)
+	return append(append(append(legalCoreObjects(), legalMoreObjects()...), legalBlueprintObjects()...), furnitureObjects()...)
 }
 
 func legalCoreObjects() []ObjectDefinition {
