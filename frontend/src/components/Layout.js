@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
   },
   mobileWrapper: {
     maxWidth: 430,
-    boxShadow: '0 20px 60px rgba(50, 20, 95, 0.12)'
+    boxShadow: '0 20px 60px rgba(17, 24, 44, 0.10)'
   },
   desktopWrapper: {
     maxWidth: 430,

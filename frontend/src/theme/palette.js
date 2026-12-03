@@ -1,7 +1,7 @@
 // Preset accent colors for the user-customizable theme.
 // Kept to medium/dark tones only — buttons render white text on top of
 // `colors.primary`, so anything lighter fails contrast.
-export const DEFAULT_PRIMARY = '#32145F';
+export const DEFAULT_PRIMARY = '#0F756D';
 
 export const THEME_PALETTE = [
   { name: 'Royal Purple', value: '#32145F' },

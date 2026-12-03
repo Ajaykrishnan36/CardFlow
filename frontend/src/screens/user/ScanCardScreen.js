@@ -784,7 +784,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden', marginBottom: spacing.sm
   },
   previewFrameReview: {},
-  previewFrameDragging: { borderColor: colors.primary, backgroundColor: 'rgba(50, 20, 95, 0.08)' },
+  previewFrameDragging: { borderColor: colors.primary, backgroundColor: 'rgba(15, 117, 109, 0.08)' },
   previewWrap: {
     width: '100%', height: '100%', position: 'relative',
     alignItems: 'center', justifyContent: 'center', padding: spacing.sm, backgroundColor: '#1A1228'
@@ -792,7 +792,7 @@ const styles = StyleSheet.create({
   cardImage: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: radii.md },
   previewActionsRow: { position: 'absolute', bottom: 10, flexDirection: 'row', gap: 8 },
   previewActionBtn: {
-    backgroundColor: 'rgba(50, 20, 95, 0.85)', flexDirection: 'row', alignItems: 'center',
+    backgroundColor: 'rgba(23, 37, 84, 0.85)', flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: radii.pill
   },
   previewActionText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },

@@ -152,7 +152,8 @@ export const ui = StyleSheet.create({
   pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.badge, maxWidth: 130 },
   pillText: { fontSize: 11, fontWeight: '700' },
   chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radii.chip, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bgCard, marginRight: 8 },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  // Selected filters are navy, as on the desktop.
+  chipActive: { backgroundColor: colors.navy || colors.primary, borderColor: colors.navy || colors.primary },
   chipText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
   chipTextActive: { color: '#FFFFFF' },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.xl, marginBottom: spacing.sm },

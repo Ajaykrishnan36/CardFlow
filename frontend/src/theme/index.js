@@ -3,45 +3,51 @@ import { DEFAULT_PRIMARY, darken, lighten, withAlpha } from './palette';
 import { loadThemePrefs } from './themeStorage';
 
 // Exact original brand palette — always what "Reset to Default" restores.
+// The CRM's colours, the same as the desktop (crm.css): teal primary, navy for what is
+// selected, cool greys (D-191).
 const ORIGINAL_COLORS = {
-  primary: '#32145F',
-  primaryHover: '#28104D',
-  primaryLight: '#F3EDFA',
-  primaryMuted: 'rgba(50, 20, 95, 0.08)',
+  primary: '#0F756D',
+  primaryHover: '#0C5F58',
+  primaryLight: '#E7F9F5',
+  primaryMuted: 'rgba(15, 117, 109, 0.08)',
 
-  gold: '#B89445',
-  goldLight: '#F5EDD8',
+  navy: '#172554',
+  navyActive: '#101B3C',
+  navySoft: '#EDEFF8',
 
-  secondary: '#32145F',
-  secondaryLight: '#F3EDFA',
+  gold: '#D77709',
+  goldLight: '#FFF6E0',
 
-  accent: '#32145F',
+  secondary: '#172554',
+  secondaryLight: '#EDEFF8',
 
-  verifiedGst: '#B89445',
-  verifiedGstBg: '#F5EDD8',
-  verifiedId: '#32145F',
-  verifiedIdBg: '#F3EDFA',
+  accent: '#0F756D',
 
-  bgDark: '#17151A',
+  verifiedGst: '#D77709',
+  verifiedGstBg: '#FFF6E0',
+  verifiedId: '#0F756D',
+  verifiedIdBg: '#E7F9F5',
+
+  bgDark: '#11182C',
   bgSurface: '#FFFFFF',
   bgCard: '#FFFFFF',
   bgCardDark: '#FFFFFF',
-  bgMuted: '#FAFAF8',
-  bgMutedDark: '#F3F1F5',
-  border: '#E8E4EA',
-  borderDark: '#D5D0DA',
+  bgMuted: '#F6F7F9',
+  bgMutedDark: '#F0F1F5',
+  border: '#E1E4EA',
+  borderDark: '#CBCFD8',
 
-  textPrimary: '#17151A',
-  textSecondary: '#77727D',
-  textMuted: '#9B959F',
+  textPrimary: '#11182C',
+  textSecondary: '#4F5664',
+  textMuted: '#676F7E',
   textWhite: '#FFFFFF',
 
-  success: '#059669',
-  successLight: '#ECFDF5',
-  warning: '#B89445',
-  warningLight: '#F5EDD8',
-  danger: '#DC2626',
-  dangerLight: '#FEE2E2',
+  success: '#0C8D62',
+  successLight: '#E5FAF0',
+  warning: '#D77709',
+  warningLight: '#FFF6E0',
+  danger: '#DB2424',
+  dangerLight: '#FEF0F0',
   info: '#2563EB',
   infoLight: '#EFF6FF'
 };
@@ -150,7 +156,7 @@ function buildColors(primary, secondary, isDark) {
 }
 
 const savedPrefs = loadThemePrefs();
-const activePrimary = savedPrefs?.primary || DEFAULT_PRIMARY;
+const activePrimary = savedPrefs?.primary && savedPrefs.primary.toUpperCase() !== '#32145F' ? savedPrefs.primary : DEFAULT_PRIMARY;
 const activeSecondary = activePrimary;
 // Always default to light on a fresh install, regardless of the phone's
 // system theme — dark mode is opt-in only, via the in-app Theme screen.
@@ -169,7 +175,8 @@ export const colors = (!isCustomized && !activeDarkMode)
   : buildColors(activePrimary, activeSecondary, activeDarkMode);
 
 export const fonts = {
-  serif: '"Playfair Display", Georgia, "Times New Roman", serif',
+  // Headings use the same Inter as the desktop CRM.
+  serif: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   sans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 };
 

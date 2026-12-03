@@ -27,7 +27,7 @@ const styles = StyleSheet.create({
   bar: { flexGrow: 0, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   row: { paddingHorizontal: spacing.md, paddingVertical: 8, gap: 8 },
   tab: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: radii.pill, backgroundColor: colors.bgMuted },
-  tabOn: { backgroundColor: colors.primary },
+  tabOn: { backgroundColor: colors.navy || colors.primary },
   text: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   textOn: { color: '#FFFFFF' }
 });
