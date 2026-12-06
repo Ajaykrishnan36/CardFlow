@@ -1,0 +1,52 @@
+import React, { useEffect, useState } from 'react';
+import { View, Image, StyleSheet } from 'react-native';
+import { ImageOff, Package } from 'lucide-react';
+import { colors } from '../theme';
+import { useCrm } from '../context/CrmContext';
+import { crmApi } from '../services/crmApi';
+import { IS_NATIVE, sessionToken } from '@crm/api/client';
+
+// Photos are private files of the business (D-193). In a browser the sign-in cookie lets the
+// image load by its address; in the app shell the request needs the device's token, so the
+// photo is fetched and shown from memory. Each photo is fetched once per app session.
+const cache = new Map();
+
+function load(url) {
+  if (!IS_NATIVE) return Promise.resolve(url);
+  if (cache.has(url)) return cache.get(url);
+  const p = fetch(url, { headers: { Authorization: `Bearer ${sessionToken()}`, 'X-Session-Transport': 'bearer' } })
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((b) => URL.createObjectURL(b));
+  p.catch(() => cache.delete(url));
+  cache.set(url, p);
+  return p;
+}
+
+/** A record's photo by file id, with a quiet placeholder when there is none (or it fails). */
+export function AuthImage({ fileId, style, resizeMode = 'cover', placeholder: Placeholder = Package }) {
+  const { activeCode } = useCrm();
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setSrc('');
+    setFailed(false);
+    if (!fileId || !activeCode) return undefined;
+    load(crmApi.fileUrl(activeCode, fileId, true)).then((u) => live && setSrc(u)).catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [fileId, activeCode]);
+  if (!fileId || failed || !src) {
+    const Icon = failed ? ImageOff : Placeholder;
+    return (
+      <View style={[styles.empty, style]}>
+        <Icon size={30} color={colors.textMuted} strokeWidth={1.4} />
+      </View>
+    );
+  }
+  return <Image source={{ uri: src }} style={[styles.img, style]} resizeMode={resizeMode} onError={() => setFailed(true)} />;
+}
+
+const styles = StyleSheet.create({
+  empty: { backgroundColor: colors.bgMutedDark || '#ECEEF2', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  img: { backgroundColor: colors.bgMutedDark || '#ECEEF2' }
+});

@@ -3,7 +3,10 @@ import { currentBusinessFor } from '../crm/lib/tenant';
 // One set of URLs for the phone layout and the desktop CRM (D-104): the same link opens
 // the same thing on both. This file is the phone layout's side of that map.
 
-const DESKTOP_ONLY = new Set(['forecasts', 'approvals', 'campaign-results', 'reports', 'dashboards', 'workflows', 'campaigns', 'settings', 'setup', 'app-users', 'businesses', 'support']);
+// Pages with no phone screen of their own: the desktop page is shown at phone width. Some of
+// these look like object names (pipeline, upcoming…), so they must be listed here.
+const DESKTOP_ONLY = new Set(['forecasts', 'approvals', 'campaign-results', 'reports', 'dashboards', 'workflows', 'campaigns', 'settings', 'setup', 'app-users', 'businesses', 'support',
+  'pipeline', 'upcoming', 'customers', 'legal', 'insurance', 'notifications', 'favorites', 'mobile']);
 const OBJECT_RE = /^[a-z][a-z0-9_]{1,40}$/;
 
 /** What a URL means on a phone. `null` = the phone layout has no screen for it (the desktop page is shown instead). */
@@ -41,6 +44,11 @@ export function parseRoute(pathname, search = '') {
     return { name: 'cards', code };
   }
   if (section === 'settings' && parts[4] === 'billing' && parts.length === 5) return { name: 'billing', code };
+  // Phone layout v2 screens (D-193).
+  if (section === 'search' && parts.length === 4) return { name: 'search', code, q: q.get('q') || '', voice: q.has('voice') };
+  if (section === 'settings' && parts.length === 4) return { name: 'settings', code };
+  if (section === 'approvals' && parts.length === 4) return { name: 'approvals', code };
+  if (section === 'work' && parts.length === 4) return { name: 'work', code };
   if (DESKTOP_ONLY.has(section) || !OBJECT_RE.test(section)) return null;
   if (parts.length === 4) {
     if (q.has('new')) return { name: 'form', code, object: section, prefill: q.get('prefill') || '' };
@@ -74,6 +82,10 @@ export const paths = {
   team: (code) => `${w(code)}/settings/access`,
   businessProfile: (code) => `${w(code)}/settings/business`,
   billing: (code) => `${w(code)}/settings/billing`,
+  search: (code, q, voice) => `${w(code)}/search${q || voice ? `?${[q ? `q=${encodeURIComponent(q)}` : '', voice ? 'voice=1' : ''].filter(Boolean).join('&')}` : ''}`,
+  settings: (code) => `${w(code)}/settings`,
+  approvals: (code) => `${w(code)}/approvals`,
+  work: (code) => `${w(code)}/work`,
   businesses: '/crm/businesses',
   browse: '/crm/browse',
   listing: (id) => `/crm/browse/${encodeURIComponent(id)}`,

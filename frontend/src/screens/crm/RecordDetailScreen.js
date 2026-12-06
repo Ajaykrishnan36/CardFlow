@@ -8,6 +8,8 @@ import { useCrm } from '../../context/CrmContext';
 import { crmApi, errorText, newIdempotencyKey } from '../../services/crmApi';
 import { Row, Panel, SectionTitle, Loading, ErrorBox, StatusPill, iconFor, money, humanize, guessTone } from './ui';
 import { EnterprisePanels } from './EnterprisePanels';
+import { MOBILE_V2 } from '../../navigation/flags';
+import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock } from './ProductViews';
 
 const RELATED_OBJECTS = new Set(['leads', 'contacts', 'accounts']);
 const LINK_FIELD = { leads: 'leadId', contacts: 'contactId', accounts: 'accountId', opportunities: 'opportunityId', cases: 'caseId' };
@@ -116,7 +118,7 @@ function ConvertSheet({ visible, record, onClose, onConverted }) {
 }
 
 /** One record: details by page layout, quick actions, related lists, timeline and notes. */
-export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, onCreateRelated, onOpenCard, onDeleted }) {
+export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, onCreateRelated, onOpenCard, onDeleted, onOpenList }) {
   const { activeCode, can, has, currency } = useCrm();
   const [meta, setMeta] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -129,6 +131,9 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [converting, setConverting] = useState(false);
+  // A product's page (D-193): photos, price and Overview · Specs · Prices · Stock.
+  const product = MOBILE_V2 && PHOTO_LISTS.has(object);
+  const [ptab, setPtab] = useState('overview');
 
   const load = useCallback(async () => {
     try {
@@ -278,6 +283,15 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
           </TouchableOpacity>
         ) : null}
 
+        {product ? (
+          <View style={{ marginTop: spacing.md }}>
+            <ProductTop object={object} record={record} tab={ptab} onTab={setPtab} onCreateRelated={onCreateRelated} />
+            {ptab === 'prices' ? <ProductPrices itemId={record.id} /> : null}
+            {ptab === 'stock' ? <ProductStock itemId={record.id} onOpenList={(o) => onOpenList?.(o)} /> : null}
+          </View>
+        ) : null}
+
+        {product && ptab !== 'overview' && ptab !== 'specs' ? null : (
         <View style={styles.actions}>
           {phone ? (
             <>
@@ -323,6 +337,8 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
           ) : null}
         </View>
 
+        )}
+
         {detail.conversion ? (
           <Panel style={{ marginTop: spacing.md }}>
             {detail.conversion.account ? <Row icon={iconFor('accounts')} title={detail.conversion.account.label} subtitle="Converted account" onPress={() => onOpenRecord('accounts', detail.conversion.account.id)} /> : null}
@@ -330,7 +346,7 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
           </Panel>
         ) : null}
 
-        {sections.map((s) => (
+        {(product ? (ptab === 'overview' ? sections.slice(0, 1) : ptab === 'specs' ? sections.slice(1) : []) : sections).map((s) => (
           <View key={s.id}>
             <SectionTitle>{s.title}</SectionTitle>
             <Panel style={{ paddingHorizontal: spacing.md }}>

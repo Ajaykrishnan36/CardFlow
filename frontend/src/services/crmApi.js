@@ -1,7 +1,7 @@
 // CRM API for the phone layout. It uses the same client as the desktop CRM, so both
 // share one session (the browser's sign-in cookie, or the native shell's token) and one
 // error shape. Errors are thrown — screens show the server's message, never a fake success.
-import { api, ApiError } from '@crm/api/client';
+import { api, ApiError, API_BASE, IS_NATIVE, sessionToken } from '@crm/api/client';
 
 export const CrmError = ApiError;
 
@@ -76,8 +76,55 @@ export const crmApi = {
   unlinkCard: (code, cardId, linkId) => crm(`${w(code)}/cards/${encodeURIComponent(cardId)}/links/${encodeURIComponent(linkId)}`, { method: 'DELETE' }),
 
   plan: (code) => crm(`${w(code)}/plan`),
-  gettingStarted: (code) => crm(`${w(code)}/getting-started`)
+  gettingStarted: (code) => crm(`${w(code)}/getting-started`),
+
+  // Phone layout v2 (D-193).
+  /** One search across every list the person can read (the desktop ⌘K search). */
+  search: (code, q, limit = 5) => crm(`${w(code)}/search${qs({ q, limit })}`).then((r) => r.data || []),
+  /** The role Homes: this period and the one before, funnel, team, stock, service, approvals. */
+  pulse: (code, params) => crm(`${w(code)}/mobile/home${qs(params)}`),
+  notifications: (code, params) => crm(`${w(code)}/notifications${qs(params)}`),
+  readNotifications: (code, body) => crm(`${w(code)}/notifications/read`, { method: 'POST', body }),
+  favorites: (code) => crm(`${w(code)}/favorites`).then((r) => r.data || []),
+  approvals: (code, status = 'pending') => crm(`${w(code)}/approvals${qs({ status })}`),
+  decideApproval: (code, id, status, note) => crm(`${w(code)}/approvals/${encodeURIComponent(id)}/decide`, { method: 'POST', body: { status, note } }),
+  billing: (code) => crm(`${w(code)}/billing`),
+  whatsapp: (code) => crm(`${w(code)}/whatsapp`),
+  setTarget: (code, body) => crm(`${w(code)}/mobile/targets`, { method: 'PUT', body }),
+  priceEntries: (code, itemId) => crm(`${w(code)}/price-book-entries${qs({ itemId })}`).then((r) => r.data || []),
+  savePriceEntry: (code, body) => crm(`${w(code)}/price-book-entries`, { method: 'POST', body }),
+  files: (code, object, id) => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`).then((r) => r.data || []),
+  /** The first photo of each record, for photo grids: { [recordId]: fileId }. */
+  covers: (code, object, ids) => crm(`${w(code)}/mobile/covers${qs({ object, ids: ids.join(',') })}`).then((r) => r.data || {}),
+  fileUrl: (code, fileId, inline = true) => `${API_BASE}${w(code)}/files/${encodeURIComponent(fileId)}${inline ? '?inline=1' : ''}`,
+  deleteFile: (code, fileId) => crm(`${w(code)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }),
+  uploadFile: (code, object, id, file, field) => upload(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`, file, field)
 };
+
+/** A multipart upload with the session of this device (cookie + CSRF, or the app's token). */
+async function upload(path, file, field) {
+  const fd = new FormData();
+  fd.append('file', file);
+  if (field) fd.append('field', field);
+  const headers = { Accept: 'application/json' };
+  if (IS_NATIVE) {
+    headers['X-Session-Transport'] = 'bearer';
+    const token = sessionToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } else {
+    const csrf = document.cookie.split('; ').find((c) => c.startsWith('crm_csrf='))?.split('=')[1] || '';
+    headers['X-CSRF-Token'] = decodeURIComponent(csrf);
+  }
+  let res;
+  try {
+    res = await fetch(API_BASE + path, { method: 'POST', body: fd, headers, credentials: IS_NATIVE ? 'omit' : 'same-origin' });
+  } catch (e) {
+    throw new ApiError(0, 'network_error', 'No connection. Check your internet and try again.');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.code || `http_${res.status}`, data?.message || 'The upload failed.', data?.fieldErrors || {}, data?.requestId);
+  return data;
+}
 
 /** The first thing to show from an error: a field message if there is one, else the message. */
 export function errorText(e) {

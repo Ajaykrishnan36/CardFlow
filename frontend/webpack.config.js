@@ -20,6 +20,8 @@ function loadBuildEnv() {
   // the default is today's server so an unset build keeps working.
   const origin = process.env.CRM_API_ORIGIN || local.CRM_API_ORIGIN || 'https://cardflow-api-fsij.onrender.com';
   defs['process.env.CRM_API_ORIGIN'] = JSON.stringify(origin.replace(/\/+$/, ''));
+  // Phone layout v2 (D-193): on unless MOBILE_V2=0 at build time.
+  defs['process.env.MOBILE_V2'] = JSON.stringify(process.env.MOBILE_V2 || local.MOBILE_V2 || '1');
   return defs;
 }
 

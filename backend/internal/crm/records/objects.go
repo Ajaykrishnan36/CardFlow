@@ -555,6 +555,12 @@ func upgradeStandardObjects(ctx context.Context, tx pgx.Tx) error {
 	if err := applyObjectUpgrades(ctx, tx, "objects:furniture-v1", furnitureUpgrades()); err != nil {
 		return err
 	}
+	// Product photos (D-193): taken on the phone or added on the desktop; the first is the cover.
+	if err := applyObjectUpgrades(ctx, tx, "objects:photos-v1", map[string]objectUpgrade{
+		"catalog_items": {fields: []ObjectField{of("photos", "Photos", "files")}},
+	}); err != nil {
+		return err
+	}
 	if err := applyObjectUpgrades(ctx, tx, "objects:insurance-v2", insuranceUpgrades()); err != nil {
 		return err
 	}

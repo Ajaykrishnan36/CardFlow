@@ -33,6 +33,8 @@ type workItem struct {
 	Due     string `json:"due"`
 	Status  string `json:"status"`
 	Overdue bool   `json:"overdue"`
+	// The number to call (the lead's, or the linked contact's), for one-tap Call (D-193).
+	Phone string `json:"phone,omitempty"`
 }
 
 type workMember struct {
@@ -84,10 +86,12 @@ func (h *Handler) handleTeamWork(w http.ResponseWriter, r *http.Request) {
 			src := "crm.object_records t"
 			filter := "t.object_key = '" + k.key + "' AND "
 			title := "t.name"
+			phone := "COALESCE(NULLIF(t.custom->>'phone', ''), (SELECT COALESCE(NULLIF(c.mobile, ''), c.phone) FROM crm.contacts c WHERE c.id::text = t.custom->>'contactId'), '')"
 			if k.table == "leads" {
 				src, filter, title = "crm.leads t", "", "trim(COALESCE(t.first_name, '') || ' ' || t.last_name)"
+				phone = "COALESCE(NULLIF(t.mobile, ''), t.phone, '')"
 			}
-			c := strings.NewReplacer("{kind}", "'"+k.key+"'", "{label}", "'"+k.label+"'", "{title}", title, "{due}", k.due).Replace(cols)
+			c := strings.NewReplacer("{kind}", "'"+k.key+"'", "{label}", "'"+k.label+"'", "{title}", title, "{due}", k.due, "{phone}", phone).Replace(cols)
 			parts = append(parts, `SELECT `+c+` FROM `+src+` WHERE `+filter+`t.workspace_id = $1 AND t.deleted_at IS NULL AND t.owner_id IS NOT NULL
 				AND COALESCE(t.status, '') NOT IN `+k.done+` AND `+k.due+` BETWEEN $2 AND $3`)
 		}
@@ -116,7 +120,7 @@ func (h *Handler) handleTeamWork(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []workItem{}
 	if len(kinds) > 0 {
-		rows, err := h.store.Pool.Query(ctx, `SELECT * FROM (`+union(`{kind} AS kind, {label} AS label, t.id::text AS id, {title} AS title, {due} AS due, COALESCE(t.status, '') AS status, t.owner_id AS owner`)+`) x
+		rows, err := h.store.Pool.Query(ctx, `SELECT * FROM (`+union(`{kind} AS kind, {label} AS label, t.id::text AS id, {title} AS title, {due} AS due, COALESCE(t.status, '') AS status, t.owner_id AS owner, {phone} AS phone`)+`) x
 			WHERE x.owner = $4 ORDER BY x.due, x.label LIMIT 500`, sc.WS, from, until, member)
 		if err != nil {
 			shared.WriteError(w, r, err)
@@ -125,7 +129,7 @@ func (h *Handler) handleTeamWork(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var it workItem
 			var owner uuid.UUID
-			if rows.Scan(&it.Kind, &it.Label, &it.ID, &it.Title, &it.Due, &it.Status, &owner) == nil {
+			if rows.Scan(&it.Kind, &it.Label, &it.ID, &it.Title, &it.Due, &it.Status, &owner, &it.Phone) == nil {
 				it.Overdue = it.Due < today
 				items = append(items, it)
 			}

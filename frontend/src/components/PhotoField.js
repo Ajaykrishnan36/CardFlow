@@ -1,0 +1,169 @@
+import React, { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView } from 'react-native';
+import { Camera, Images, X } from 'lucide-react';
+import { colors, radii } from '../theme';
+import { useCrm } from '../context/CrmContext';
+import { crmApi, errorText } from '../services/crmApi';
+import { AuthImage } from './AuthImage';
+
+export const MAX_PHOTOS = 8;
+
+/** Shrink a photo to at most 1600 px on its long side as a JPEG (phones take 12 MP photos). */
+export function shrink(file, max = 1600, quality = 0.8) {
+  return new Promise((resolve) => {
+    if (!file || !/^image\//.test(file.type) || file.type === 'image/gif') {
+      resolve(file);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      if (scale === 1 && file.size < 900 * 1024) {
+        URL.revokeObjectURL(url);
+        resolve(file);
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        URL.revokeObjectURL(url);
+        resolve(blob ? new File([blob], (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file);
+      }, 'image/jpeg', quality);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
+/** Hidden file inputs: one opens the camera, one the gallery (several at once). */
+function usePickers(onFiles) {
+  const camera = useRef(null);
+  const gallery = useRef(null);
+  const handle = (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length) onFiles(files);
+  };
+  const inputs = (
+    <>
+      {createElement('input', { ref: camera, type: 'file', accept: 'image/*', capture: 'environment', onChange: handle, style: { display: 'none' } })}
+      {createElement('input', { ref: gallery, type: 'file', accept: 'image/*', multiple: true, onChange: handle, style: { display: 'none' } })}
+    </>
+  );
+  return { inputs, openCamera: () => camera.current?.click(), openGallery: () => gallery.current?.click() };
+}
+
+/**
+ * Photos of a record (D-193). With a saved record each photo uploads at once; on a new record
+ * they wait in `pending` and the form uploads them right after saving. The first is the cover.
+ */
+export function PhotoField({ object, recordId, field = 'photos', pending = [], onPending, label = 'Photos' }) {
+  const { activeCode } = useCrm();
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(0);
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    if (!recordId) return;
+    crmApi.files(activeCode, object, recordId)
+      .then((list) => setSaved(list.filter((f) => (f.field || '') === field && /^image\//.test(f.contentType || ''))))
+      .catch(() => setSaved([]));
+  }, [activeCode, object, recordId, field]);
+  useEffect(() => { load(); }, [load]);
+
+  const count = (saved?.length || 0) + pending.length;
+  const add = async (files) => {
+    setError('');
+    const room = MAX_PHOTOS - count;
+    if (room <= 0) {
+      setError(`Up to ${MAX_PHOTOS} photos.`);
+      return;
+    }
+    const picked = await Promise.all(files.slice(0, room).map((f) => shrink(f)));
+    if (!recordId) {
+      onPending?.([...pending, ...picked]);
+      return;
+    }
+    setBusy(picked.length);
+    for (const f of picked) {
+      try {
+        await crmApi.uploadFile(activeCode, object, recordId, f, field);
+      } catch (e) {
+        setError(errorText(e));
+      }
+      setBusy((n) => n - 1);
+    }
+    load();
+  };
+  const remove = async (fileId) => {
+    try {
+      await crmApi.deleteFile(activeCode, fileId);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const { inputs, openCamera, openGallery } = usePickers(add);
+  const previews = pending.map((f) => ({ key: `${f.name}-${f.size}-${f.lastModified}`, file: f }));
+
+  return (
+    <View>
+      {inputs}
+      <View style={styles.box}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+          {(saved || []).map((f, i) => (
+            <View key={f.id} style={styles.thumbWrap}>
+              <AuthImage fileId={f.id} style={styles.thumb} />
+              {i === 0 ? <Text style={styles.cover}>Cover</Text> : null}
+              <TouchableOpacity style={styles.remove} onPress={() => remove(f.id)} accessibilityLabel="Remove photo">
+                <X size={12} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          ))}
+          {previews.map((p, i) => (
+            <View key={p.key} style={styles.thumbWrap}>
+              <Image source={{ uri: URL.createObjectURL(p.file) }} style={styles.thumb} />
+              {(saved?.length || 0) + i === 0 ? <Text style={styles.cover}>Cover</Text> : null}
+              <TouchableOpacity style={styles.remove} onPress={() => onPending?.(pending.filter((x) => x !== p.file))} accessibilityLabel="Remove photo">
+                <X size={12} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          ))}
+          {busy > 0 ? <View style={[styles.thumb, styles.loading]}><Text style={styles.loadingText}>Uploading…</Text></View> : null}
+          {count < MAX_PHOTOS ? (
+            <>
+              <TouchableOpacity style={[styles.thumb, styles.pick]} onPress={openCamera} accessibilityLabel="Take a photo">
+                <Camera size={20} color={colors.primary} />
+                <Text style={styles.pickText}>Camera</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.thumb, styles.pick]} onPress={openGallery} accessibilityLabel="Choose photos">
+                <Images size={20} color={colors.primary} />
+                <Text style={styles.pickText}>Gallery</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+        </ScrollView>
+      </View>
+      <Text style={styles.hint}>{error || `Up to ${MAX_PHOTOS} ${label.toLowerCase()} · the first one shows in lists and quotes`}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: { borderWidth: 1.5, borderColor: colors.primary, borderRadius: radii.card, padding: 10 },
+  row: { gap: 10 },
+  thumbWrap: { position: 'relative' },
+  thumb: { width: 96, height: 96, borderRadius: 12, overflow: 'hidden' },
+  cover: { position: 'absolute', left: 6, top: 6, backgroundColor: colors.primary, color: '#FFFFFF', fontSize: 10, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
+  remove: { position: 'absolute', right: 5, top: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
+  pick: { backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  pickText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  loading: { backgroundColor: colors.bgMuted, alignItems: 'center', justifyContent: 'center' },
+  loadingText: { fontSize: 11, color: colors.textSecondary },
+  hint: { fontSize: 12, color: colors.textMuted, marginTop: 6 }
+});

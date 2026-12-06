@@ -5,12 +5,14 @@ import { colors, spacing, radii, typography } from '../../theme';
 import { Button } from '../../components/Button';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi, errorText, newIdempotencyKey } from '../../services/crmApi';
-import { Loading, ErrorBox, humanize } from './ui';
+import { Loading, ErrorBox, humanize, money } from './ui';
+import { PhotoField } from '../../components/PhotoField';
+import { MOBILE_V2 } from '../../navigation/flags';
 
 // One form for every object, built from the object's metadata (fields, types, options,
 // lookups, required). The server validates again; its field messages are shown inline.
 
-const EDITABLE = new Set(['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'number', 'currency', 'percent', 'rating', 'date', 'datetime', 'select', 'multiselect', 'boolean', 'lookup']);
+const EDITABLE = new Set(['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'number', 'currency', 'percent', 'rating', 'date', 'datetime', 'select', 'multiselect', 'boolean', 'lookup', 'files']);
 const SYSTEM = new Set(['code', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt']);
 
 function stripHtml(s) {
@@ -142,6 +144,70 @@ function LookupSheet({ visible, title, target, onPick, onClose }) {
   );
 }
 
+/** Step 3 of a new product: its price in each price book (optional). */
+function PriceBookStep({ item, onDone }) {
+  const { activeCode, currency, has } = useCrm();
+  const [books, setBooks] = useState(null);
+  const [prices, setPrices] = useState({});
+  const [done, setDone] = useState({});
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const base = item?.values?.unitPrice;
+  useEffect(() => {
+    if (!has('price_books')) {
+      setBooks([]);
+      return;
+    }
+    crmApi.list(activeCode, 'price_books', { limit: 20 }).then((r) => setBooks(r.data || [])).catch(() => setBooks([]));
+  }, [activeCode, has]);
+  const add = async (b) => {
+    const v = Number(String(prices[b.id] ?? base ?? '').replace(/,/g, ''));
+    if (!Number.isFinite(v) || v < 0) {
+      setError('Enter a price.');
+      return;
+    }
+    setBusy(b.id);
+    setError('');
+    try {
+      await crmApi.savePriceEntry(activeCode, { priceBookId: b.id, itemId: item.id, unitPrice: v, listPrice: v, currency });
+      setDone((d) => ({ ...d, [b.id]: v }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.group}>Step 3 of 3 · Price books</Text>
+        <Text style={styles.help}>{item?.title || 'The product'} is saved. Add its price to a price book, or finish — you can do this later.</Text>
+        {error ? <Text style={styles.alert}>{error}</Text> : null}
+        {!books ? <Loading /> : books.length === 0 ? <Text style={styles.help}>No price books yet.</Text> : books.map((b) => (
+          <View key={b.id} style={styles.bookRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.bookName} numberOfLines={1}>{b.title}</Text>
+              {done[b.id] !== undefined ? <Text style={styles.bookDone}>Added at {money(done[b.id], currency)}</Text> : null}
+            </View>
+            {done[b.id] === undefined ? (
+              <>
+                <TextInput style={styles.bookInput} keyboardType="decimal-pad" placeholder={base != null ? String(base) : 'Price'} placeholderTextColor={colors.textMuted}
+                  value={prices[b.id] ?? ''} onChangeText={(t) => setPrices((p) => ({ ...p, [b.id]: t }))} />
+                <TouchableOpacity style={styles.bookAdd} onPress={() => add(b)} disabled={busy === b.id}>
+                  <Text style={styles.bookAddText}>{busy === b.id ? '…' : 'Add'}</Text>
+                </TouchableOpacity>
+              </>
+            ) : <Check size={18} color={colors.success} />}
+          </View>
+        ))}
+      </ScrollView>
+      <View style={styles.footer}>
+        <Button title="Done" onPress={onDone} />
+      </View>
+    </>
+  );
+}
+
 /**
  * Create or edit a record.
  * - `id` set: edit (loads the record, sends only what changed, with its version).
@@ -159,6 +225,12 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
   const [saving, setSaving] = useState(false);
   const [sheet, setSheet] = useState(null); // field key whose picker is open
   const idem = useRef(newIdempotencyKey());
+  // Photos picked before the record exists, uploaded right after it is saved: { field: [File] }.
+  const [pendingFiles, setPendingFiles] = useState({});
+  // New product on the phone (D-193): 1 photos & basics → 2 the rest → 3 price books.
+  const wizard = MOBILE_V2 && object === 'catalog_items' && !id;
+  const [step, setStep] = useState(1);
+  const [savedRow, setSavedRow] = useState(null);
 
   const load = async () => {
     setLoadError('');
@@ -196,7 +268,9 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
   const groups = useMemo(() => {
     if (!meta) return [];
     const byKey = Object.fromEntries(meta.fields.map((f) => [f.key, f]));
-    const usable = (f) => f && !f.readOnly && !SYSTEM.has(f.key) && EDITABLE.has(f.type) && f.key !== 'ownerId' && !(f.type === 'lookup' && (f.lookup === 'users' || f.lookup === 'products' || f.lookup === 'workspaces'));
+    // Files fields: only photo fields have a phone picker (documents are added on the desktop).
+    const usable = (f) => f && !f.readOnly && !SYSTEM.has(f.key) && EDITABLE.has(f.type) && f.key !== 'ownerId' && !(f.type === 'lookup' && (f.lookup === 'users' || f.lookup === 'products' || f.lookup === 'workspaces'))
+      && !(f.type === 'files' && !/photo|image|picture/i.test(f.key));
     const seen = new Set();
     const out = [];
     (meta.layout?.sections || []).forEach((s) => {
@@ -207,8 +281,23 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
     });
     const rest = meta.fields.filter((f) => usable(f) && !seen.has(f.key) && f.required);
     if (rest.length) out.unshift({ title: 'Required', fields: rest });
+    // A files field not on the page layout (product photos) still belongs on the form.
+    const files = meta.fields.filter((f) => f.type === 'files' && usable(f) && !seen.has(f.key) && !rest.includes(f));
+    if (files.length) out.unshift({ title: 'Photos', fields: files });
     return out;
   }, [meta]);
+  // The product steps: step 1 holds the photos, the name, the category, the price and anything required.
+  const BASICS = ['photos', 'name', 'categoryId', 'category', 'unitPrice'];
+  const stepGroups = useMemo(() => {
+    if (!wizard) return groups;
+    const all = groups.flatMap((g) => g.fields);
+    const basics = all.filter((f, i) => all.findIndex((x) => x.key === f.key) === i && (BASICS.includes(f.key) || f.required));
+    basics.sort((a, b) => (BASICS.indexOf(a.key) + 1 || 99) - (BASICS.indexOf(b.key) + 1 || 99));
+    if (step === 1) return [{ title: 'Step 1 of 3 · Photos and basics', fields: basics }];
+    const keys = new Set(basics.map((f) => f.key));
+    return groups.map((g) => ({ ...g, fields: g.fields.filter((f) => !keys.has(f.key)) })).filter((g) => g.fields.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, wizard, step]);
 
   const set = (key, v) => {
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -235,6 +324,7 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
     const body = {};
     groups.forEach((g) =>
       g.fields.forEach((f) => {
+        if (f.type === 'files') return; // photos upload on their own, after the record exists
         const out = outgoing(f);
         if (f.required && (out === null || out === '' || (Array.isArray(out) && out.length === 0))) fe[f.key] = `Enter ${f.label.toLowerCase()}.`;
         if (id) {
@@ -261,6 +351,24 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
     setSaving(true);
     try {
       const row = id ? await crmApi.update(activeCode, object, id, body, record.version) : await crmApi.create(activeCode, object, body, idem.current);
+      // Photos picked before saving go up now (the first is the cover).
+      if (!id && row?.id) {
+        for (const [field, files] of Object.entries(pendingFiles)) {
+          for (const f of files) {
+            try {
+              await crmApi.uploadFile(activeCode, object, row.id, f, field);
+            } catch (e) {
+              setAlert(`Saved, but a photo didn’t upload: ${errorText(e)}`);
+            }
+          }
+        }
+      }
+      if (wizard) {
+        setSavedRow(row);
+        setStep(3);
+        setSaving(false);
+        return;
+      }
       onSaved?.(row);
     } catch (e) {
       setErrors(e.fieldErrors || {});
@@ -269,10 +377,36 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
     }
   };
 
+  /** Step 1 → 2: check only what step 1 asks for. */
+  const next = () => {
+    const fe = {};
+    stepGroups.forEach((g) => g.fields.forEach((f) => {
+      if (f.type === 'files') return;
+      const out = outgoing(f);
+      if (f.required && (out === null || out === '' || (Array.isArray(out) && out.length === 0))) fe[f.key] = `Enter ${f.label.toLowerCase()}.`;
+    }));
+    setErrors(fe);
+    if (Object.keys(fe).length) {
+      setAlert('Fill in the highlighted fields.');
+      return;
+    }
+    setAlert('');
+    setStep(2);
+  };
+
   const renderField = (f) => {
     const v = values[f.key];
     const err = errors[f.key];
     let control;
+    if (f.type === 'files') {
+      return (
+        <View key={f.key} style={styles.field}>
+          <Text style={styles.label}>{f.label}</Text>
+          <PhotoField object={object} recordId={id} field={f.key} label={f.label}
+            pending={pendingFiles[f.key] || []} onPending={(list) => setPendingFiles((p) => ({ ...p, [f.key]: list }))} />
+        </View>
+      );
+    }
     if (f.type === 'select' || f.type === 'multiselect') {
       const multi = f.type === 'multiselect';
       const shown = multi ? (v || []).map((x) => f.options?.find((o) => o.value === x)?.label || x).join(', ') : f.options?.find((o) => o.value === v)?.label || (v ? humanize(v) : '');
@@ -330,23 +464,41 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
         </TouchableOpacity>
         <Text style={styles.title} numberOfLines={1}>{meta ? `${id ? 'Edit' : 'New'} ${meta.labelSingular.toLowerCase()}` : ''}</Text>
       </View>
+      {wizard && meta ? (
+        <View style={styles.steps}>
+          {[1, 2, 3].map((n) => <View key={n} style={[styles.stepBar, n <= step && styles.stepOn]} />)}
+        </View>
+      ) : null}
       {loadError ? (
         <ErrorBox message={loadError} onRetry={load} />
       ) : !meta || (id && !record) ? (
         <Loading />
+      ) : wizard && step === 3 ? (
+        <PriceBookStep item={savedRow} onDone={() => onSaved?.(savedRow)} />
       ) : (
         <>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {alert ? <Text style={styles.alert}>{alert}</Text> : null}
-            {groups.map((g) => (
+            {wizard && step === 2 ? <Text style={styles.group}>Step 2 of 3 · Colours, specs and the rest</Text> : null}
+            {stepGroups.map((g) => (
               <View key={g.title}>
                 <Text style={styles.group}>{g.title}</Text>
                 {g.fields.map(renderField)}
               </View>
             ))}
+            {wizard && step === 1 ? <Text style={styles.help}>Next: colours & specs, then price books. Everything else can be added later.</Text> : null}
           </ScrollView>
           <View style={styles.footer}>
-            <Button title={saving ? 'Saving…' : 'Save'} onPress={save} loading={saving} disabled={saving} />
+            {wizard && step === 1 ? (
+              <Button title="Next" onPress={next} />
+            ) : wizard && step === 2 ? (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button title="Back" variant="outline" onPress={() => setStep(1)} style={{ flex: 1 }} />
+                <Button title={saving ? 'Saving…' : 'Save product'} onPress={save} loading={saving} disabled={saving} style={{ flex: 2 }} />
+              </View>
+            ) : (
+              <Button title={saving ? 'Saving…' : 'Save'} onPress={save} loading={saving} disabled={saving} />
+            )}
           </View>
         </>
       )}
@@ -405,5 +557,14 @@ const styles = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   optionText: { fontSize: 14, color: colors.textPrimary, flex: 1 },
   lookupSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, margin: spacing.lg, marginBottom: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radii.input, paddingHorizontal: 12 },
-  lookupInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' }
+  lookupInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
+  steps: { flexDirection: 'row', gap: 6, paddingHorizontal: spacing.lg, paddingTop: 10 },
+  stepBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
+  stepOn: { backgroundColor: colors.primary },
+  bookRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  bookName: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
+  bookDone: { fontSize: 12, color: colors.success, marginTop: 2 },
+  bookInput: { width: 110, borderWidth: 1, borderColor: colors.border, borderRadius: radii.input, paddingHorizontal: 10, height: 40, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
+  bookAdd: { paddingHorizontal: 14, height: 40, borderRadius: radii.button, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  bookAddText: { color: '#FFFFFF', fontWeight: '800' }
 });

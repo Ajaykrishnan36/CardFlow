@@ -238,6 +238,16 @@ func whereFor(spec *objectSpec, fields []Field, ws uuid.UUID, p listParams, b *s
 			}
 			parts = append(parts, c+" ILIKE "+like)
 		}
+		// "+91 98401 23456" finds 9840123456 and "TN 09 AB 1234" finds TN09AB1234 (D-193).
+		if c := compactQuery(p.Q); c != "" {
+			cl := b.arg("%" + c + "%")
+			for _, col := range spec.SearchSQL {
+				if hiddenSearch(col, fields, spec) {
+					continue
+				}
+				parts = append(parts, "regexp_replace(upper(COALESCE("+col+"::text, '')), '[^A-Z0-9]', '', 'g') LIKE "+cl)
+			}
+		}
 		if len(parts) == 0 {
 			parts = append(parts, "t.code ILIKE "+like)
 		}
@@ -1017,4 +1027,37 @@ func currencyCode(v any) (any, string) {
 		return nil, "Pick a currency from the list."
 	}
 	return s, ""
+}
+
+// compactQuery: the search with spaces, dashes and brackets taken out, when that differs from
+// what was typed — a phone number (its last ten digits) or a vehicle or document number.
+// "" when the plain search already covers it.
+func compactQuery(q string) string {
+	var b strings.Builder
+	digits := 0
+	phoneLike := true
+	for _, r := range strings.ToUpper(q) {
+		switch {
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+			digits++
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r)
+			phoneLike = false
+		case r == ' ' || r == '-' || r == '+' || r == '(' || r == ')' || r == '.' || r == '/':
+		default:
+			return ""
+		}
+	}
+	c := b.String()
+	if phoneLike && digits >= 6 {
+		if len(c) > 10 {
+			c = c[len(c)-10:]
+		}
+		return c
+	}
+	if len(c) < 5 || c == strings.ToUpper(strings.TrimSpace(q)) {
+		return ""
+	}
+	return c
 }

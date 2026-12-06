@@ -5,6 +5,8 @@ import { colors, spacing, radii, shadows } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi } from '../../services/crmApi';
 import { Chip, Row, Loading, ErrorBox, Empty, iconFor, money, humanize } from './ui';
+import { MOBILE_V2 } from '../../navigation/flags';
+import { PHOTO_LISTS, ProductCard, useCovers } from './ProductViews';
 
 const PAGE = 30;
 
@@ -82,6 +84,9 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
   };
 
   const Icon = iconFor(object);
+  // Products show as a photo grid (D-193).
+  const grid = MOBILE_V2 && PHOTO_LISTS.has(object);
+  const covers = useCovers(object, grid ? rows : []);
   const statusField = meta?.statusField;
   const toneOf = (value) => meta?.statuses?.find((s) => s.value === value)?.tone;
   const labelOf = (value) => meta?.statuses?.find((s) => s.value === value)?.label || humanize(value);
@@ -143,6 +148,10 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
           data={rows}
           keyExtractor={(r) => r.id}
           style={styles.list}
+          key={grid ? 'grid' : 'rows'}
+          numColumns={grid ? 2 : 1}
+          columnWrapperStyle={grid ? styles.gridRow : undefined}
+          contentContainerStyle={grid ? styles.gridPad : undefined}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -156,7 +165,17 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
           }
           onEndReached={loadMore}
           onEndReachedThreshold={0.4}
-          renderItem={({ item }) => (
+          renderItem={({ item }) => grid ? (
+            <ProductCard
+              object={object}
+              row={item}
+              cover={covers[item.id]}
+              statusLabel={statusField && item.values?.[statusField] ? labelOf(item.values[statusField]) : undefined}
+              statusTone={statusField ? toneOf(item.values?.[statusField]) : undefined}
+              onOpen={() => onOpenRecord(object, item.id)}
+              onQuote={() => onCreate('quotes', { values: { name: `${item.title} quote` }, lookups: {} })}
+            />
+          ) : (
             <Row
               icon={Icon}
               title={item.title}
@@ -191,5 +210,7 @@ const styles = StyleSheet.create({
   filters: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   list: { flex: 1 },
   more: { padding: spacing.lg, alignItems: 'center' },
+  gridRow: { justifyContent: 'space-between' },
+  gridPad: { paddingHorizontal: spacing.lg, paddingTop: 4 },
   moreText: { fontSize: 13, fontWeight: '700', color: colors.primary }
 });

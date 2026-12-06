@@ -190,6 +190,10 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/insurance/report", h.handleInsuranceReport)
 	r.Get("/legal/diary", h.handleLegalDiary)
 	r.Get("/work", h.handleTeamWork)
+	// Phone layout v2 (D-193).
+	r.Get("/mobile/home", h.handleMobileHome)
+	r.Put("/mobile/targets", h.handleSetTarget)
+	r.Get("/mobile/covers", h.handleCovers)
 	r.Post("/catalog_items/{id}/variants", h.handleBuildVariants)
 	r.Get("/legal/workload", h.handleLegalWorkload)
 	r.Get("/whatsapp", h.handleWaStatus)

@@ -9,6 +9,9 @@ import { crmApi } from '../../services/crmApi';
 import { Chip, SectionTitle, Row, Panel, Loading, ErrorBox, money, iconFor, useMobileLayouts } from './ui';
 import { arrange, isHidden } from '../../navigation/layout-items';
 import { GettingStartedCard } from './GettingStarted';
+import { MOBILE_V2 } from '../../navigation/flags';
+import { useMobileShell } from '../../navigation/useMobileShell';
+import { OwnerHome, AdminHome, SalesHome, ServiceHome, CustomerHome } from './home/RoleHomes';
 
 const RANGES = [
   { key: 'today', label: 'Today' },
@@ -40,7 +43,19 @@ function greeting() {
  * /dashboard/summary — nothing here is sample data), quick create, and what needs
  * attention today. The header switches business.
  */
-export function CrmHomeScreen({ onOpenProfile, onOpenSwitcher, onOpenList, onCreate, onOpenRecord, onScan, onStart, onOpenSettings }) {
+/**
+ * Home (D-193): with phone layout v2 each person gets the Home of their role — the owner the
+ * whole business, an admin the team and setup, sales staff their own numbers, service staff
+ * today's jobs, a customer their items. Layout v1 keeps the one Home below.
+ */
+export function CrmHomeScreen(props) {
+  const { persona, industry } = useMobileShell();
+  if (!MOBILE_V2) return <CrmHomeScreenV1 {...props} />;
+  const Screen = { owner: OwnerHome, admin: AdminHome, sales: SalesHome, service: ServiceHome, customer: CustomerHome }[persona] || SalesHome;
+  return <Screen {...props} industry={industry} />;
+}
+
+function CrmHomeScreenV1({ onOpenProfile, onOpenSwitcher, onOpenList, onCreate, onOpenRecord, onScan, onStart, onOpenSettings }) {
   const { user } = useAuth();
   const { active, activeCode, currency } = useCrm();
   const [range, setRange] = useState('month');

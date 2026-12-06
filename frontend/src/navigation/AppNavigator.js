@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, PanResponder, Platform } from 'react-native';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCrm } from '../context/CrmContext';
@@ -32,6 +32,17 @@ import { BusinessGate, BusinessSwitcher } from '../screens/crm/BusinessScreens';
 import { WelcomeTour } from '../screens/crm/GettingStarted';
 import { SectionTabs } from '../screens/crm/SectionTabs';
 import { sectionOf, sectionObjects } from '../screens/crm/sections';
+import { AppHeader } from '../components/AppHeader';
+import { SideDrawer } from '../screens/crm/SideDrawer';
+import { CrmSearchScreen } from '../screens/crm/CrmSearchScreen';
+import { SettingsScreen } from '../screens/crm/SettingsScreen';
+import { ApprovalsScreen } from '../screens/crm/ApprovalsScreen';
+import { TeamWorkScreen } from '../screens/crm/TeamWorkScreen';
+import { MOBILE_V2 } from './flags';
+import { useMobileShell } from './useMobileShell';
+
+// iOS has its own edge swipe for Back; there the drawer opens from the avatar only.
+const IOS_WEB = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent || '');
 
 /**
  * The phone layout. The address bar is the navigation state (D-104): every screen has a
@@ -46,6 +57,8 @@ export function AppNavigator() {
   const location = useLocation();
   const navigate = useNavigate();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { tabs: shellTabs, ctx: shell, industry } = useMobileShell();
   // Things a URL can't carry: a listing or ticket picked from a list, a form's prefill.
   const memory = useRef({ listings: {}, tickets: {}, prefill: {}, steps: 0 });
   const [, bump] = useState(0);
@@ -66,6 +79,43 @@ export function AppNavigator() {
       navigate(fallback, { replace: true });
     }
   }, [navigate]);
+
+  // The drawer adds a history step, so the phone's Back button closes it first (D-193).
+  const openDrawer = useCallback(() => {
+    try {
+      window.history.pushState({ ...(window.history.state || {}), cfDrawer: true }, '');
+    } catch (e) {
+      // no history: the drawer just opens
+    }
+    setDrawerOpen(true);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setDrawerOpen(false);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const closeDrawer = useCallback(() => {
+    if (window.history.state?.cfDrawer) window.history.back();
+    else setDrawerOpen(false);
+  }, []);
+  /** Go somewhere from the drawer: its history step is replaced by the new screen. */
+  const fromDrawer = useCallback((to) => {
+    setDrawerOpen(false);
+    if (window.history.state?.cfDrawer) {
+      memory.current.steps += 1;
+      navigate(to, { replace: true });
+    } else {
+      go(to);
+    }
+  }, [navigate, go]);
+  // A swipe from the left edge opens the drawer (not on iOS, where that swipe means Back).
+  const edge = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, g) => g.dx > 8,
+    onPanResponderRelease: (_, g) => {
+      if (g.dx > 40 && Math.abs(g.dy) < 60) openDrawer();
+    }
+  }), [openDrawer]);
 
   // The business in the URL is the open business.
   const urlCode = route?.code || '';
@@ -107,7 +157,7 @@ export function AppNavigator() {
 
   const code = activeCode;
   const openRecord = useCallback((object, id) => go(paths.detail(code, object, id)), [go, code]);
-  const openList = useCallback((object, opts) => go(paths.list(code, object, opts?.q)), [go, code]);
+  const openList = useCallback((object, opts) => go(paths.list(code, object, typeof opts === 'string' ? opts : opts?.q)), [go, code]);
   const openCreate = useCallback((object, prefill) => {
     let key = '';
     if (prefill) {
@@ -142,7 +192,7 @@ export function AppNavigator() {
   // The five footer tabs (D-191): Home, or the first list of a group this person can open.
   const selectTab = (tabId) => {
     if (tabId === 'home' || tabId === 'user_dashboard') return go(code ? paths.home(code) : paths.businesses);
-    const first = sectionObjects(tabId, has)[0];
+    const first = sectionObjects(tabId, has, shell)[0];
     if (first && code) go(paths.list(code, first));
     else if (tabId === 'user_profile') go(paths.profile);
     else go(code ? paths.menu(code) : paths.businesses);
@@ -152,10 +202,13 @@ export function AppNavigator() {
   let tab = 'home';
   let hideTabs = false;
   let screen = null;
+  let withHeader = false; // v2: the header with search and the bell (Home and lists)
+  const openPath = (path) => go(path);
 
   switch (route.name) {
     case 'menu':
       tab = 'home';
+      withHeader = true;
       screen = (
         <BusinessGate>
           <CrmModulesScreen
@@ -172,6 +225,54 @@ export function AppNavigator() {
         </BusinessGate>
       );
       break;
+    case 'search':
+      hideTabs = true;
+      screen = (
+        <BusinessGate>
+          <CrmSearchScreen
+            key={`${route.code}-${route.voice ? 'v' : ''}`}
+            initialQuery={route.q}
+            startVoice={route.voice}
+            industry={industry}
+            onBack={() => back(homePath)}
+            onOpenRecord={openRecord}
+            onOpenList={(object, q) => go(paths.list(code, object, q))}
+            onOpenPath={openPath}
+            onCreate={(object, prefill) => openCreate(object, prefill)}
+          />
+        </BusinessGate>
+      );
+      break;
+    case 'settings':
+      hideTabs = true;
+      screen = (
+        <BusinessGate>
+          <SettingsScreen
+            onBack={() => back(homePath)}
+            onOpenPath={openPath}
+            onOpenBilling={() => go(paths.billing(code))}
+            onOpenProfile={() => go(paths.profile)}
+            onOpenListing={() => go(paths.myBusiness(code))}
+            onOpenHelp={() => go(paths.support('hub'))}
+          />
+        </BusinessGate>
+      );
+      break;
+    case 'approvals':
+      hideTabs = true;
+      screen = (
+        <BusinessGate>
+          <ApprovalsScreen onBack={() => back(homePath)} onOpenRecord={openRecord} />
+        </BusinessGate>
+      );
+      break;
+    case 'work':
+      screen = (
+        <BusinessGate>
+          <TeamWorkScreen onBack={() => back(homePath)} onOpenRecord={openRecord} />
+        </BusinessGate>
+      );
+      break;
     case 'billing':
       tab = 'home';
       hideTabs = true;
@@ -182,8 +283,9 @@ export function AppNavigator() {
       );
       break;
     case 'list': {
-      tab = sectionOf(route.object) || 'home';
-      const siblings = sectionObjects(sectionOf(route.object), has);
+      tab = sectionOf(route.object, shell) || 'home';
+      withHeader = true;
+      const siblings = sectionObjects(sectionOf(route.object, shell), has, shell);
       const atTab = siblings.includes(route.object) && !route.q && !route.preset;
       screen = (
         <BusinessGate>
@@ -194,7 +296,7 @@ export function AppNavigator() {
             preset={route.preset}
             onBack={atTab ? null : () => back(menuPath)}
             onOpenRecord={openRecord}
-            onCreate={(object) => openCreate(object)}
+            onCreate={(object, prefill) => openCreate(object, prefill)}
             tabs={atTab ? <SectionTabs objects={siblings} current={route.object} onPick={(o) => navigate(paths.list(code, o), { replace: true })} /> : null}
           />
         </BusinessGate>
@@ -202,7 +304,7 @@ export function AppNavigator() {
       break;
     }
     case 'detail':
-      tab = sectionOf(route.object) || 'home';
+      tab = sectionOf(route.object, shell) || 'home';
       screen = (
         <BusinessGate>
           <RecordDetailScreen
@@ -215,12 +317,13 @@ export function AppNavigator() {
             onCreateRelated={(object, prefill) => openCreate(object, prefill)}
             onOpenCard={(cardId) => go(paths.card(code, cardId))}
             onDeleted={() => navigate(paths.list(code, route.object), { replace: true })}
+            onOpenList={(object) => go(paths.list(code, object))}
           />
         </BusinessGate>
       );
       break;
     case 'form': {
-      tab = sectionOf(route.object) || 'home';
+      tab = sectionOf(route.object, shell) || 'home';
       hideTabs = true;
       const prefill = memory.current.prefill[route.prefill] || {};
       screen = (
@@ -340,15 +443,19 @@ export function AppNavigator() {
     case 'home':
     default:
       tab = 'home';
+      withHeader = true;
       screen = (
         <BusinessGate>
           <CrmHomeScreen
             onOpenSettings={() => go(menuPath)}
+            onOpenWork={() => go(paths.work(code))}
+            onOpenApprovals={() => go(paths.approvals(code))}
+            onOpenPath={openPath}
             key={route.code || 'home'}
             onOpenProfile={() => go(paths.profile)}
             onOpenSwitcher={() => setSwitcherOpen(true)}
-            onOpenList={(object) => openList(object)}
-            onCreate={(object) => openCreate(object)}
+            onOpenList={(object, q) => openList(object, q)}
+            onCreate={(object, prefill) => openCreate(object, prefill)}
             onOpenRecord={openRecord}
             onScan={() => go(paths.scan(code))}
             onStart={(where) => {
@@ -366,9 +473,37 @@ export function AppNavigator() {
 
   return (
     <>
-      <Layout header={null} footer={hideTabs ? null : <TabBar currentTab={tab} onSelectTab={selectTab} />}>
-        <View style={styles.stack}>{screen}</View>
+      <Layout
+        header={MOBILE_V2 && withHeader && code ? (
+          <AppHeader
+            industry={industry}
+            onOpenDrawer={openDrawer}
+            onOpenSearch={(opts) => go(paths.search(code, '', opts?.voice))}
+            onOpenLink={(link) => go(link)}
+          />
+        ) : null}
+        footer={hideTabs ? null : <TabBar currentTab={tab} onSelectTab={selectTab} />}
+      >
+        <View style={styles.stack}>
+          {screen}
+          {MOBILE_V2 && withHeader && code && !IOS_WEB && Platform.OS === 'web' ? <View style={styles.edge} {...edge.panHandlers} /> : null}
+        </View>
       </Layout>
+
+      {MOBILE_V2 && code ? (
+        <SideDrawer
+          visible={drawerOpen}
+          tabs={shellTabs}
+          onClose={closeDrawer}
+          onOpenPath={(path) => fromDrawer(path)}
+          onOpenRecordPath={(fav) => fromDrawer(fav.path)}
+          onOpenSwitcher={() => { closeDrawer(); setSwitcherOpen(true); }}
+          onOpenSettings={() => fromDrawer(paths.settings(code))}
+          onOpenBilling={() => fromDrawer(paths.billing(code))}
+          onOpenHelp={() => fromDrawer(paths.support('hub'))}
+          onSignOut={() => { setDrawerOpen(false); logout(); }}
+        />
+      ) : null}
 
       {/* First sign-in on this device: a short tour (once the person has a business). */}
       {businesses.length > 0 ? <WelcomeTour userId={user?.id} /> : null}
@@ -384,5 +519,7 @@ export function AppNavigator() {
 }
 
 const styles = StyleSheet.create({
-  stack: { flex: 1 }
+  stack: { flex: 1 },
+  // A thin strip on the left edge that catches the swipe to open the drawer.
+  edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 14, zIndex: 20 }
 });
