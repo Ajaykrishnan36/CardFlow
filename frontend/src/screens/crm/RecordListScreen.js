@@ -202,7 +202,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '800', color: colors.textPrimary },
   count: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
   add: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bgMuted, borderRadius: radii.input, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, marginHorizontal: spacing.lg },
+  // Space above the search, so the tab row's line (or the title) never touches it.
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bgMuted, borderRadius: radii.input, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, marginHorizontal: spacing.lg, marginTop: spacing.md },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
   filters: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   list: { flex: 1 },
