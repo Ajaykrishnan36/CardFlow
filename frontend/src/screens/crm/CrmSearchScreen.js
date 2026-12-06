@@ -79,16 +79,18 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
         if (intent.kind === 'phone' && people.length) {
           const g = people.find((x) => x.object === 'contacts') || people[0];
           const row = g.rows[0];
-          crmApi.get(activeCode, g.object, row.id).then((detail) => mine === seq.current && setPerson({ object: g.object, row, detail })).catch(() => {});
+          crmApi.get(activeCode, g.object, row.id).then((detail) => mine === seq.current && setPerson({ object: g.object, label: g.label, row, detail })).catch(() => {});
         }
         // A product: its photo, price and where it appears.
-        const prod = res.find((x) => PRODUCTS.includes(x.object));
+        // The product itself first (not a stock line or a booking of it).
+        const prod = PRODUCTS.map((o) => res.find((x) => x.object === o)).find(Boolean);
         if (intent.kind === 'text' && prod && !people.some((p) => p.rows.length)) {
           const row = prod.rows[0];
           Promise.all([
             crmApi.get(activeCode, prod.object, row.id).catch(() => null),
-            crmApi.covers(activeCode, prod.object, [row.id]).catch(() => ({}))
-          ]).then(([detail, covers]) => mine === seq.current && setProduct({ object: prod.object, row, detail, cover: covers[row.id] }));
+            crmApi.covers(activeCode, prod.object, [row.id]).catch(() => ({})),
+            prod.object === 'catalog_items' ? crmApi.priceEntries(activeCode, row.id).catch(() => []) : Promise.resolve([])
+          ]).then(([detail, covers, prices]) => mine === seq.current && setProduct({ object: prod.object, label: prod.label, row, detail, cover: covers[row.id], prices }));
         }
       } catch (e) {
         if (mine === seq.current) {
@@ -253,7 +255,7 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
                 <View style={styles.personAvatar}><Text style={styles.personAvatarText}>{(person.row.title || '?').slice(0, 2).toUpperCase()}</Text></View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.personName} numberOfLines={1}>{person.row.title}</Text>
-                  <Text style={styles.personSub} numberOfLines={1}>{person.detail?.meta?.labelSingular || person.object.replace(/s$/, '')} · {person.row.code}</Text>
+                  <Text style={styles.personSub} numberOfLines={1}>{String(person.label || person.object).replace(/s$/, '')} · {person.row.code}</Text>
                 </View>
               </TouchableOpacity>
               <View style={styles.acts}>
@@ -298,7 +300,7 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
               <View style={styles.productHead}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.productName} numberOfLines={1}>{product.row.title}</Text>
-                  <Text style={styles.productSub} numberOfLines={1}>{product.detail?.meta?.labelSingular || 'Product'}{product.row.code ? ` · ${product.row.code}` : ''}</Text>
+                  <Text style={styles.productSub} numberOfLines={1}>{String(product.label || 'Product').replace(/s$/, '')}{product.row.code ? ` · ${product.row.code}` : ''}</Text>
                 </View>
                 {product.detail?.record?.values?.unitPrice != null ? <Text style={styles.price}>{money(product.detail.record.values.unitPrice, currency)}</Text> : null}
               </View>
@@ -313,7 +315,16 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
                 ))}
             </View>
             <Text style={styles.pchipHint}>Tap a chip to jump straight there</Text>
-            {(product.detail?.related || []).filter((l) => l.rows?.length && has(l.object)).slice(0, 2).map((l) => (
+            {product.prices?.length ? (
+              <View style={{ marginTop: 8 }}>
+                <Text style={styles.label}>Price book entries</Text>
+                {product.prices.slice(0, 4).map((e) => (
+                  <Row key={e.id} icon={iconFor('price_books')} title={e.priceBook || 'Price book'} subtitle={e.validTo ? `Valid till ${e.validTo}` : 'Standard'}
+                    right={<Text style={styles.price}>{money(e.unitPrice, e.currency || currency)}</Text>} />
+                ))}
+              </View>
+            ) : null}
+            {(product.detail?.related || []).filter((l) => l.rows?.length && has(l.object)).slice(0, product.prices?.length ? 1 : 2).map((l) => (
               <View key={l.key} style={{ marginTop: 8 }}>
                 <Text style={styles.label}>{l.label}</Text>
                 {l.rows.slice(0, 3).map((r) => (

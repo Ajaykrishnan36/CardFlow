@@ -48,7 +48,7 @@ export function ProductCard({ object, row, cover, statusLabel, statusTone, onOpe
       <AuthImage fileId={cover} style={styles.photo} />
       <Text style={styles.name} numberOfLines={2}>{row.title || 'Untitled'}</Text>
       {price != null && price !== '' ? <Text style={styles.price}>{money(price, currency)}</Text> : null}
-      {statusLabel ? <View style={{ marginTop: 4 }}><StatusPill label={statusLabel} tone={statusTone || guessTone(statusLabel)} /></View> : null}
+      {statusLabel ? <View style={{ marginTop: 4, alignItems: 'flex-start' }}><StatusPill label={statusLabel} tone={statusTone || guessTone(statusLabel)} /></View> : null}
       <View style={styles.cardBtns}>
         {object === 'catalog_items' && can('quotes', 'create') ? (
           <TouchableOpacity style={styles.quote} onPress={onQuote} accessibilityLabel={`New quote for ${row.title}`}>

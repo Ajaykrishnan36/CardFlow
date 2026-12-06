@@ -796,7 +796,21 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, r, err)
 			return
 		}
-		sendText("product", waProductText(p, lang), "")
+		// With a photo and an open chat, the product goes as its photo with the details as the caption (D-193).
+		text := waProductText(p, lang)
+		if img, mime, fname, ok := h.coverImage(ctx, sc.WS, "catalog_items", pid); ok && open {
+			caption := text
+			if len(caption) > 1000 {
+				caption = caption[:1000] + "…"
+			}
+			if mediaID, err := waUploadMedia(ctx, a.PhoneID, a.token, fname, mime, img); err == nil {
+				id, err := h.waSend(ctx, a, me, phone, links, "image", text, "", map[string]any{"type": "image", "image": map[string]any{"id": mediaID, "caption": caption}},
+					img, mime, fname, "")
+				h.waRespond(w, r, id, err)
+				return
+			}
+		}
+		sendText("product", text, "")
 	case in.Template != "":
 		var tpl *waTemplate
 		for i, t := range a.Templates {

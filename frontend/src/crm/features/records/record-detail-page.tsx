@@ -23,6 +23,7 @@ import { LeadApproveDialog } from '@crm/features/owner/lead-approve-dialog';
 import { RecordTimeline } from './record-timeline';
 import { RecordEmails } from './record-emails';
 import { EmailDialog, MergeDialog, RecordFiles, useDuplicates } from './record-extras';
+import { PhotoGallery, photoField } from './photo-gallery';
 import { FieldEditor } from './field-input';
 import { FieldLabel, FieldValue } from './field-value';
 import { fieldIndex, guessTone, humanize, normalizeValue, objectIcon, recordKeys, sameValue, statusOption, useObjectMeta } from './use-object-meta';
@@ -537,6 +538,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
             {tab === 'details' ? (
               <div className="space-y-3 p-3 sm:p-4">
                 {formError && editing ? <Alert tone="danger">{formError}</Alert> : null}
+                {photoField(meta.fields) ? <PhotoGallery object={object} id={id} field={photoField(meta.fields)!.key} canWrite={canEdit} /> : null}
                 {meta.layout.sections.length === 0 ? (
                   <EmptyState
                     icon={LayoutTemplate}

@@ -43,13 +43,25 @@ func (h *Handler) quotePDF(ctx context.Context, ws uuid.UUID, q *Row, lang ...st
 		out = append(out, pdfLine{"For: " + customer, 10, false})
 	}
 	out = append(out, pdfLine{"", 8, false}, pdfLine{"Items", 12, true})
+	// Each product's cover photo goes beside its line (D-193).
+	images := map[int]pdfImage{}
 	for i, l := range lines.Lines {
 		if l.BundleOf != nil {
 			continue
 		}
 		qty := strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.3f", l.Quantity), "0"), ".")
+		if item, err := uuid.Parse(l.ItemID); err == nil && len(images) < 12 {
+			if raw, _, _, ok := h.coverImage(ctx, ws, "catalog_items", item); ok {
+				if img, ok := pdfThumb(raw, 160); ok {
+					images[len(out)] = img
+				}
+			}
+		}
 		out = append(out, pdfLine{fmt.Sprintf("%d. %s", i+1, l.Name), 10, false},
 			pdfLine{fmt.Sprintf("     %s x %s   =   %s", qty, money(l.UnitPrice), money(l.Total)), 10, false})
+		if _, ok := images[len(out)-2]; ok {
+			out = append(out, pdfLine{"", 10, false}) // room for the photo
+		}
 	}
 	out = append(out, pdfLine{"", 8, false}, pdfLine{"Subtotal: " + money(lines.Subtotal), 10, false})
 	if lines.Discount > 0 {
@@ -74,7 +86,7 @@ func (h *Handler) quotePDF(ctx context.Context, ws uuid.UUID, q *Row, lang ...st
 	if len(lang) > 0 && lang[0] == "ta" {
 		caption = fmt.Sprintf(tamil["quote"], b.name, q.Code, money(total))
 	}
-	return simplePDF(out), name, caption, nil
+	return simplePDFImages(out, images), name, caption, nil
 }
 
 type pdfLine struct {
@@ -101,17 +113,38 @@ func pdfText(s string) string {
 }
 
 // simplePDF lays out lines on A4 pages with the standard Helvetica fonts.
-func simplePDF(lines []pdfLine) []byte {
+func simplePDF(lines []pdfLine) []byte { return simplePDFImages(lines, nil) }
+
+// simplePDFImages is simplePDF with photos: images[i] is drawn at the right edge, level with line i.
+func simplePDFImages(lines []pdfLine, images map[int]pdfImage) []byte {
 	const top, bottom, left = 800.0, 60.0, 56.0
 	pages := [][]string{}
 	var cur []string
 	y := top
-	for _, l := range lines {
+	// Which images each page shows (by their place in the list), for its resources.
+	order := []int{}
+	slot := map[int]int{}
+	pageImgs := [][]int{}
+	var curImgs []int
+	for li, l := range lines {
 		step := l.size * 1.5
 		if y-step < bottom {
 			pages, cur, y = append(pages, cur), nil, top
+			pageImgs, curImgs = append(pageImgs, curImgs), nil
 		}
 		y -= step
+		if img, ok := images[li]; ok {
+			if _, seen := slot[li]; !seen {
+				slot[li] = len(order)
+				order = append(order, li)
+			}
+			bw, bh := 64.0, 64.0*float64(img.h)/float64(img.w)
+			if bh > 48 {
+				bh, bw = 48, 48*float64(img.w)/float64(img.h)
+			}
+			cur = append(cur, fmt.Sprintf("q %.1f 0 0 %.1f %.1f %.1f cm /Im%d Do Q", bw, bh, 539-bw, y-bh+l.size, slot[li]+1))
+			curImgs = append(curImgs, slot[li])
+		}
 		font := "F1"
 		if l.bold {
 			font = "F2"
@@ -130,6 +163,7 @@ func simplePDF(lines []pdfLine) []byte {
 		cur = append(cur, fmt.Sprintf("BT /%s %.0f Tf %.1f %.1f Td (%s) Tj ET", font, l.size, left, y, text))
 	}
 	pages = append(pages, cur)
+	pageImgs = append(pageImgs, curImgs)
 	var buf bytes.Buffer
 	offsets := []int{}
 	obj := func(body string) {
@@ -147,10 +181,27 @@ func simplePDF(lines []pdfLine) []byte {
 	obj(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n))
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+	// Images are objects after the pages: 5+2n onwards.
+	imgObj := func(k int) int { return 5 + 2*n + k }
 	for i, p := range pages {
-		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>", 6+2*i))
+		xo := ""
+		if len(pageImgs[i]) > 0 {
+			refs := []string{}
+			for _, k := range pageImgs[i] {
+				refs = append(refs, fmt.Sprintf("/Im%d %d 0 R", k+1, imgObj(k)))
+			}
+			xo = " /XObject << " + strings.Join(refs, " ") + " >>"
+		}
+		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>%s >> /Contents %d 0 R >>", xo, 6+2*i))
 		content := strings.Join(p, "\n")
 		obj(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	}
+	for _, li := range order {
+		img := images[li]
+		offsets = append(offsets, buf.Len())
+		fmt.Fprintf(&buf, "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n", len(offsets), img.w, img.h, len(img.data))
+		buf.Write(img.data)
+		buf.WriteString("\nendstream\nendobj\n")
 	}
 	xref := buf.Len()
 	fmt.Fprintf(&buf, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)

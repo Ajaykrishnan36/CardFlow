@@ -1,0 +1,121 @@
+import { useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { ImagePlus, Trash2 } from 'lucide-react';
+import { isApiError } from '@crm/api/client';
+import type { FieldDef, ObjectKey } from '@crm/api/types';
+import { cn } from '@crm/lib/utils';
+import { recordKeys } from './use-object-meta';
+import { useRecordScope } from './record-scope';
+
+// Product photos on the desktop (D-193): the record's photo field as a gallery at the top of
+// its page — a big cover and the others beside it — with add and remove. The first photo is
+// the cover used in lists, the phone's photo grid, quotes and WhatsApp shares.
+
+const MAX = 8;
+
+/** The record's photo field (a files field named like "photos"), if it has one. */
+export function photoField(fields: FieldDef[]): FieldDef | undefined {
+  return fields.find((f) => f.type === 'files' && /photo|image|picture/i.test(f.key));
+}
+
+export function PhotoGallery({ object, id, field, canWrite }: { object: ObjectKey; id: string; field: string; canWrite: boolean }) {
+  const scope = useRecordScope();
+  const qc = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const key = [...recordKeys.detail(scope.prefix, object, id), 'files'];
+  const q = useQuery({ queryKey: key, queryFn: () => scope.api.files(object, id) });
+  const [current, setCurrent] = useState(0);
+  // The photo field's images first, then pictures added to the record before it had one —
+  // the same order the phone uses for the cover.
+  const images = (q.data ?? []).filter((f) => f.contentType.startsWith('image/') && f.contentType !== 'image/svg+xml' && (!f.field || f.field === field));
+  const photos = [...images.filter((f) => f.field === field), ...images.filter((f) => !f.field)];
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: recordKeys.detail(scope.prefix, object, id) });
+  };
+  const upload = useMutation({
+    mutationFn: (f: File) => scope.api.uploadFile(object, id, f, field),
+    onSuccess: refresh,
+    onError: (e) => toast.error(isApiError(e) ? e.message : 'The photo didn’t upload.')
+  });
+  const remove = useMutation({
+    mutationFn: (fid: string) => scope.api.deleteFile(fid),
+    onSuccess: () => {
+      setCurrent(0);
+      refresh();
+    }
+  });
+  const add = (list: FileList | null) => {
+    const room = MAX - photos.length;
+    Array.from(list ?? [])
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, room)
+      .forEach((f) => (f.size > 10 * 1024 * 1024 ? toast.error(`${f.name} is over 10 MB.`) : upload.mutate(f)));
+  };
+  if (q.isPending) return null;
+  if (!photos.length && !canWrite) return null;
+  const shown = photos[Math.min(current, photos.length - 1)];
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-lg bg-muted sm:w-[360px]">
+          {shown ? (
+            <img src={scope.api.fileUrl(shown.id, true)} alt="" className="size-full object-cover" />
+          ) : (
+            <span className="text-[13px] text-muted-foreground">No photos yet</span>
+          )}
+          {photos.length ? (
+            <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-foreground shadow-sm">
+              {Math.min(current, photos.length - 1) + 1} / {photos.length} photos
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-1 flex-wrap content-start gap-2">
+          {photos.map((p, i) => (
+            <div key={p.id} className="group relative">
+              <button
+                type="button"
+                onClick={() => setCurrent(i)}
+                className={cn('block size-20 overflow-hidden rounded-lg border-2', i === current ? 'border-primary' : 'border-transparent hover:border-border')}
+                aria-label={`Show photo ${i + 1}`}
+              >
+                <img src={scope.api.fileUrl(p.id, true)} alt="" className="size-full object-cover" />
+              </button>
+              {i === 0 ? <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">Cover</span> : null}
+              {canWrite ? (
+                <button
+                  type="button"
+                  onClick={() => remove.mutate(p.id)}
+                  className="absolute right-1 top-1 hidden rounded-full bg-black/60 p-1 text-white group-hover:block"
+                  aria-label={`Remove photo ${i + 1}`}
+                >
+                  <Trash2 className="size-3" aria-hidden />
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {canWrite && photos.length < MAX ? (
+            <button
+              type="button"
+              onClick={() => input.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                add(e.dataTransfer.files);
+              }}
+              className="grid size-20 place-items-center rounded-lg border-2 border-dashed text-[11px] text-muted-foreground hover:border-primary/40 hover:bg-primary-soft/40 hover:text-foreground"
+            >
+              <span className="flex flex-col items-center gap-1">
+                <ImagePlus className="size-4" aria-hidden />
+                {upload.isPending ? 'Uploading…' : 'Add photos'}
+              </span>
+              <input ref={input} type="file" accept="image/*" multiple className="hidden" onChange={(e) => add(e.target.files)} />
+            </button>
+          ) : null}
+          <p className="w-full text-[12px] text-muted-foreground">Up to {MAX} photos · the first one shows in lists, quotes and WhatsApp shares.</p>
+        </div>
+      </div>
+    </div>
+  );
+}

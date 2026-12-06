@@ -828,3 +828,21 @@ func (h *Handler) handleCovers(w http.ResponseWriter, r *http.Request) {
 	}
 	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": out})
 }
+
+// coverImage: a record's cover photo — the first image of its photo field, else its first
+// image — as JPEG or PNG bytes for a WhatsApp share or a PDF (D-193).
+func (h *Handler) coverImage(ctx context.Context, ws uuid.UUID, object string, record uuid.UUID) ([]byte, string, string, bool) {
+	var data []byte
+	var key, mime, name string
+	err := h.store.Pool.QueryRow(ctx, `SELECT COALESCE(data, ''::bytea), COALESCE(storage_key, ''), content_type, name FROM crm.files
+		WHERE workspace_id = $1 AND object_key = $2 AND record_id = $3 AND deleted_at IS NULL AND content_type IN ('image/jpeg', 'image/png')
+		ORDER BY (COALESCE(field_key, '') = 'photos') DESC, created_at LIMIT 1`, ws, object, record).Scan(&data, &key, &mime, &name)
+	if err != nil {
+		return nil, "", "", false
+	}
+	b, err := h.getBlob(ctx, data, key)
+	if err != nil || len(b) == 0 || len(b) > 5*1024*1024 {
+		return nil, "", "", false
+	}
+	return b, mime, name, true
+}

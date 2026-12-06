@@ -251,7 +251,21 @@ export function FieldValue({
       );
     }
     case 'files': {
-      const files = (Array.isArray(value) ? value : []) as Array<{ id: string; name: string }>;
+      const files = (Array.isArray(value) ? value : []) as Array<{ id: string; name: string; contentType?: string }>;
+      // Photos show as pictures (D-193): the cover in a table cell, all of them on a page.
+      const images = files.filter((f) => (f.contentType ?? '').startsWith('image/') && f.contentType !== 'image/svg+xml');
+      if (images.length && images.length === files.length) {
+        const shown = compact ? images.slice(0, 1) : images;
+        return (
+          <span className={cn('flex flex-wrap gap-1.5', className)}>
+            {shown.map((f) => (
+              <a key={f.id} href={scope.api.fileUrl(f.id, true)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={f.name}>
+                <img src={scope.api.fileUrl(f.id, true)} alt={f.name} className={cn('rounded border object-cover', compact ? 'size-8' : 'size-16')} />
+              </a>
+            ))}
+          </span>
+        );
+      }
       return (
         <span className={cn('flex gap-x-2 gap-y-0.5', compact ? 'overflow-hidden' : 'flex-col', className)}>
           {files.map((f) => (

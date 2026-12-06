@@ -109,7 +109,13 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
     }
   };
   const { inputs, openCamera, openGallery } = usePickers(add);
-  const previews = pending.map((f) => ({ key: `${f.name}-${f.size}-${f.lastModified}`, file: f }));
+  // One preview address per picked photo, kept while it is shown and released after.
+  const urls = useRef(new Map());
+  const previews = pending.map((f) => {
+    if (!urls.current.has(f)) urls.current.set(f, URL.createObjectURL(f));
+    return { key: `${f.name}-${f.size}-${f.lastModified}`, file: f, url: urls.current.get(f) };
+  });
+  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   return (
     <View>
@@ -127,7 +133,7 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
           ))}
           {previews.map((p, i) => (
             <View key={p.key} style={styles.thumbWrap}>
-              <Image source={{ uri: URL.createObjectURL(p.file) }} style={styles.thumb} />
+              {createElement('img', { src: p.url, alt: '', style: { width: 96, height: 96, borderRadius: 12, objectFit: 'cover', display: 'block' } })}
               {(saved?.length || 0) + i === 0 ? <Text style={styles.cover}>Cover</Text> : null}
               <TouchableOpacity style={styles.remove} onPress={() => onPending?.(pending.filter((x) => x !== p.file))} accessibilityLabel="Remove photo">
                 <X size={12} color="#FFFFFF" />

@@ -45,6 +45,8 @@ function show(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   if (Array.isArray(v)) return v.map(show).join(', ');
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  // A file (a photo or document added to a field) reads as its name.
+  if (typeof v === 'object' && typeof (v as { name?: unknown }).name === 'string') return (v as { name: string }).name;
   if (typeof v === 'object') return JSON.stringify(v);
   const s = String(v);
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {

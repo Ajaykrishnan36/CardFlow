@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowDown, ArrowUp, ArrowUpDown, Building2, ChevronDown, Crown, Pencil } from 'lucide-react';
-import { isApiError } from '@crm/api/client';
+import { api, isApiError } from '@crm/api/client';
 import type { FieldDef, ObjectKey, ObjectMeta, RecordRow, RecordWorkspaceRef } from '@crm/api/types';
 import type { RecordGroup, SortSpec } from '@crm/api/types-features';
 import { Badge } from '@crm/components/ui/card';
@@ -14,6 +14,8 @@ import { FieldInput } from '../field-input';
 import { recordKeys, sameValue, statusOption } from '../use-object-meta';
 import { formatMoney } from '@crm/lib/money';
 import { recordHref, useRecordScope, type RecordScope } from '../record-scope';
+
+const COVER_LISTS = new Set(['catalog_items', 'catalog_entries', 'vehicle_stock', 'salon_products', 'property_units']);
 
 export function rowHref(scope: RecordScope, object: ObjectKey, r: RecordRow): string {
   if (scope.audience === 'owner' && r.workspace && !r.workspace.isPlatform) {
@@ -102,6 +104,14 @@ export function RecordTable({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const scope = useRecordScope();
   const canEdit = !binMode && scope.can(object, 'update');
+  // Products and other photo lists show each row's cover photo (D-193).
+  const coverIds = COVER_LISTS.has(String(object)) && scope.prefix.startsWith('/w/') ? rows.map((r) => r.id).slice(0, 100) : [];
+  const covers = useQuery({
+    queryKey: ['covers', scope.prefix, object, coverIds.join(',')],
+    enabled: coverIds.length > 0,
+    staleTime: 60_000,
+    queryFn: () => api<{ data: Record<string, string> }>(`${scope.prefix}/mobile/covers?object=${encodeURIComponent(String(object))}&ids=${coverIds.join(',')}`).then((r) => r.data)
+  });
   const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggleAll = () => {
     const next = new Set(selected);
@@ -118,6 +128,8 @@ export function RecordTable({
   const aggCols = columns.filter((f) => aggregates?.[f.key]);
   const py = compact ? 'py-1' : 'py-2';
   const colCount = 2 + (showWorkspace ? 1 : 0) + (binMode ? 2 : 0) + columns.length;
+  // A product's cover photo beside its name (D-193), found the same way as on the phone.
+  const coverOf = (r: RecordRow): string | undefined => covers.data?.[r.id] || undefined;
   const renderRow = (r: RecordRow) => {
             const href = rowHref(scope, object, r);
             const on = selected.has(r.id);
@@ -127,6 +139,9 @@ export function RecordTable({
                   <input type="checkbox" className="size-4 accent-[hsl(var(--primary))]" checked={on} onChange={() => toggle(r.id)} aria-label={t('lists.selectRow', { name: r.title })} />
                 </td>
                 <td className={cn('max-w-[280px] pl-1 pr-3', py)}>
+                  <div className="flex items-center gap-2.5">
+                  {coverOf(r) ? <img src={scope.api.fileUrl(coverOf(r)!, true)} alt="" className="size-9 shrink-0 rounded-md border object-cover" /> : null}
+                  <div className="min-w-0">
                   {binMode ? (
                     <span className="block truncate font-medium text-foreground">{r.title || t('records.common.untitled')}</span>
                   ) : (
@@ -135,6 +150,8 @@ export function RecordTable({
                     </Link>
                   )}
                   {!compact ? <span className="font-mono text-[11px] text-muted-foreground">{r.code}</span> : null}
+                  </div>
+                  </div>
                 </td>
                 {showWorkspace ? (
                   <td className={cn('max-w-[200px] px-3', py)}>
