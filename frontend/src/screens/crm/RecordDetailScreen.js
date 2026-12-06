@@ -10,6 +10,7 @@ import { Row, Panel, SectionTitle, Loading, ErrorBox, StatusPill, iconFor, money
 import { EnterprisePanels } from './EnterprisePanels';
 import { MOBILE_V2 } from '../../navigation/flags';
 import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock } from './ProductViews';
+import { WA_CHAT_OBJECTS, WhatsAppChoice } from './WhatsAppChatScreen';
 
 const RELATED_OBJECTS = new Set(['leads', 'contacts', 'accounts']);
 const LINK_FIELD = { leads: 'leadId', contacts: 'contactId', accounts: 'accountId', opportunities: 'opportunityId', cases: 'caseId' };
@@ -118,7 +119,7 @@ function ConvertSheet({ visible, record, onClose, onConverted }) {
 }
 
 /** One record: details by page layout, quick actions, related lists, timeline and notes. */
-export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, onCreateRelated, onOpenCard, onDeleted, onOpenList }) {
+export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, onCreateRelated, onOpenCard, onDeleted, onOpenList, onOpenWhatsApp }) {
   const { activeCode, can, has, currency } = useCrm();
   const [meta, setMeta] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -131,6 +132,7 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [waChoice, setWaChoice] = useState(false);
   // A product's page (D-193): photos, price and Overview · Specs · Prices · Stock.
   const product = MOBILE_V2 && PHOTO_LISTS.has(object);
   const [ptab, setPtab] = useState('overview');
@@ -299,13 +301,7 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
                 <Phone size={18} color={colors.primary} />
                 <Text style={styles.actionText}>Call</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.action}
-                onPress={() => {
-                  const d = String(phone).replace(/\D/g, '');
-                  Linking.openURL(`https://wa.me/${d.length === 10 ? `91${d}` : d}`);
-                }}
-              >
+              <TouchableOpacity style={styles.action} onPress={() => setWaChoice(true)}>
                 <MessageCircle size={18} color={colors.success} />
                 <Text style={styles.actionText}>WhatsApp</Text>
               </TouchableOpacity>
@@ -455,6 +451,22 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
           </View>
         </View>
       </Modal>
+
+      {/* Business WhatsApp (chat inside the CRM) or the person's own app (D-195). */}
+      <WhatsAppChoice
+        visible={waChoice}
+        canBusiness={WA_CHAT_OBJECTS.has(object) && Boolean(onOpenWhatsApp)}
+        onClose={() => setWaChoice(false)}
+        onBusiness={() => {
+          setWaChoice(false);
+          onOpenWhatsApp(object, id);
+        }}
+        onPersonal={() => {
+          setWaChoice(false);
+          const d = String(phone || '').replace(/\D/g, '');
+          Linking.openURL(`https://wa.me/${d.length === 10 ? `91${d}` : d}`);
+        }}
+      />
 
       {converting ? (
         <ConvertSheet

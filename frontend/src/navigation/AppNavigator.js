@@ -38,6 +38,7 @@ import { CrmSearchScreen } from '../screens/crm/CrmSearchScreen';
 import { SettingsScreen } from '../screens/crm/SettingsScreen';
 import { ApprovalsScreen } from '../screens/crm/ApprovalsScreen';
 import { TeamWorkScreen } from '../screens/crm/TeamWorkScreen';
+import { WhatsAppChatScreen } from '../screens/crm/WhatsAppChatScreen';
 import { MOBILE_V2 } from './flags';
 import { useMobileShell } from './useMobileShell';
 
@@ -266,6 +267,20 @@ export function AppNavigator() {
         </BusinessGate>
       );
       break;
+    case 'wachat':
+      hideTabs = true;
+      screen = (
+        <BusinessGate>
+          <WhatsAppChatScreen
+            key={`${route.code}-${route.object}-${route.id}`}
+            object={route.object}
+            id={route.id}
+            onBack={() => back(paths.detail(code, route.object, route.id))}
+            onOpenSettings={() => go(`/crm/w/${encodeURIComponent(code)}/settings/whatsapp`)}
+          />
+        </BusinessGate>
+      );
+      break;
     case 'work':
       screen = (
         <BusinessGate>
@@ -318,6 +333,7 @@ export function AppNavigator() {
             onOpenCard={(cardId) => go(paths.card(code, cardId))}
             onDeleted={() => navigate(paths.list(code, route.object), { replace: true })}
             onOpenList={(object) => go(paths.list(code, object))}
+            onOpenWhatsApp={(object, id) => go(paths.waChat(code, object, id))}
           />
         </BusinessGate>
       );

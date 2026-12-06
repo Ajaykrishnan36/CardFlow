@@ -54,6 +54,8 @@ export function parseRoute(pathname, search = '') {
     if (q.has('new')) return { name: 'form', code, object: section, prefill: q.get('prefill') || '' };
     return { name: 'list', code, object: section, q: q.get('q') || '', preset: listPreset(section, q) };
   }
+  // A record's WhatsApp chat with the business number (D-195).
+  if (parts.length === 6 && parts[5] === 'whatsapp') return { name: 'wachat', code, object: section, id: decodeURIComponent(parts[4]) };
   if (parts.length === 5) {
     const id = decodeURIComponent(parts[4]);
     return q.has('edit') ? { name: 'form', code, object: section, id } : { name: 'detail', code, object: section, id };
@@ -86,6 +88,7 @@ export const paths = {
   settings: (code) => `${w(code)}/settings`,
   approvals: (code) => `${w(code)}/approvals`,
   work: (code) => `${w(code)}/work`,
+  waChat: (code, object, id) => `${w(code)}/${object}/${encodeURIComponent(id)}/whatsapp`,
   businesses: '/crm/businesses',
   browse: '/crm/browse',
   listing: (id) => `/crm/browse/${encodeURIComponent(id)}`,
