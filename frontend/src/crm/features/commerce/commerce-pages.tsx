@@ -20,6 +20,7 @@ import { useDocumentTitle } from '@crm/features/auth/login-pages';
 import { useWorkspace, workspaceBase } from '@crm/features/workspace/workspace-context';
 import { RecordPicker, firstError } from '@crm/features/records/record-commerce';
 import { humanize } from '@crm/features/records/use-object-meta';
+import { ListPager } from '@crm/components/list-pager';
 
 // Pages of the commercial model (D-118…D-125): the approvals inbox, pricing setup
 // (rules, approval limits, currencies and exchange rates) and campaign results.
@@ -45,13 +46,16 @@ function Modal({ title, description, onClose, children }: { title: string; descr
 const kindUnit = (kind: string, value: number, currency?: string) => (kind === 'discount' ? `${value}%` : formatMoney(value, currency));
 const statusTone = { pending: 'warning', approved: 'success', rejected: 'danger', cancelled: 'neutral' } as const;
 
+const APPROVAL_PAGE = 50;
+
 export function ApprovalsPage() {
   useDocumentTitle('Approvals');
   const { code, context } = useWorkspace();
   const api = commerceApi(code);
   const qc = useQueryClient();
   const [status, setStatus] = useState<'pending' | 'all'>('pending');
-  const listQ = useQuery({ queryKey: ['approvals', code, status], queryFn: () => api.approvals(status) });
+  const [page, setPage] = useState(1);
+  const listQ = useQuery({ queryKey: ['approvals', code, status, page], queryFn: () => api.approvals(status, { limit: APPROVAL_PAGE, offset: (page - 1) * APPROVAL_PAGE }) });
   const [open, setOpen] = useState<ApprovalRequest | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export function ApprovalsPage() {
     <PageContainer>
       <PageHeader title="Approvals" icon={icon(<BadgeCheck />)} description="Discounts, refunds, credit notes, debit notes and write-offs above your business's limits wait here for a decision." />
       <div className="mb-4">
-        <SegmentedFilter value={status} onChange={setStatus} options={[{ value: 'pending', label: 'Waiting' }, { value: 'all', label: 'All' }]} />
+        <SegmentedFilter value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'pending', label: 'Waiting' }, { value: 'all', label: 'All' }]} />
       </div>
       <Card className="overflow-hidden">
         {listQ.isLoading ? (
@@ -97,6 +101,7 @@ export function ApprovalsPage() {
             ))}
           </ul>
         )}
+        <ListPager page={page} pageSize={APPROVAL_PAGE} total={listQ.data?.total ?? 0} onPage={setPage} />
       </Card>
       {open ? (
         <Modal title={open.record || 'Request'} description={`${(kinds[open.kind] ?? open.kind).replace(/ \(.*\)/, '')}: ${kindUnit(open.kind, open.value, context.workspace.currency)}. ${open.reason}`} onClose={() => setOpen(null)}>

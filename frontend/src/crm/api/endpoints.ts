@@ -1104,7 +1104,8 @@ export const businessApi = {
   summary: (code: string, params: { range: string; from?: string; to?: string }) => api<BusinessDashboardSummary>(`/w/${enc(code)}/dashboard/summary${qs(params)}`),
   office: (code: string) => api<OfficeView>(`/w/${enc(code)}/dashboard/office`),
   /** Accounts with health, engagement and last touch; with an account, its heatmap and key contacts (D-176). */
-  customerHealth: (code: string, account?: string) => api<CustomerHealth>(`/w/${enc(code)}/customers/health${qs({ account })}`),
+  customerHealth: (code: string, account?: string, page?: { limit?: number; offset?: number; q?: string }) =>
+    api<CustomerHealth & { total?: number }>(`/w/${enc(code)}/customers/health${qs({ account, ...page })}`),
   /** Stock in and out by week and stock on hand by product (D-178). */
   stockSummary: (code: string) =>
     api<{ weeks: Array<{ label: string; in: number; out: number }>; items: Array<{ name: string; onHand: number; reserved: number; low: boolean; vehicles?: boolean }>;
@@ -1589,7 +1590,8 @@ export function commerceApi(code: string) {
     approvalRules: () =>
       api<{ data: ApprovalRule[]; kinds: Record<string, string>; roles: Array<{ key: string; name: string }>; canManage: boolean }>(`${base}/approvals/rules`),
     saveApprovalRules: (kind: string, rules: ApprovalRule[]) => api<{ data: ApprovalRule[] }>(`${base}/approvals/rules`, { method: 'PUT', body: { kind, rules } }),
-    approvals: (status = 'pending') => api<{ data: ApprovalRequest[]; kinds: Record<string, string> }>(`${base}/approvals${qs({ status })}`),
+    approvals: (status = 'pending', page: { limit?: number; offset?: number } = {}) =>
+      api<{ data: ApprovalRequest[]; kinds: Record<string, string>; total?: number }>(`${base}/approvals${qs({ status, ...page })}`),
     decide: (id: string, status: 'approved' | 'rejected', note?: string) => api<{ ok: boolean }>(`${base}/approvals/${enc(id)}/decide`, { method: 'POST', body: { status, note } }),
 
     // currencies

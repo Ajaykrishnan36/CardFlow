@@ -86,7 +86,7 @@ export const crmApi = {
   notifications: (code, params) => crm(`${w(code)}/notifications${qs(params)}`),
   readNotifications: (code, body) => crm(`${w(code)}/notifications/read`, { method: 'POST', body }),
   favorites: (code) => crm(`${w(code)}/favorites`).then((r) => r.data || []),
-  approvals: (code, status = 'pending') => crm(`${w(code)}/approvals${qs({ status })}`),
+  approvals: (code, status = 'pending', page = {}) => crm(`${w(code)}/approvals${qs({ status, ...page })}`),
   decideApproval: (code, id, status, note) => crm(`${w(code)}/approvals/${encodeURIComponent(id)}/decide`, { method: 'POST', body: { status, note } }),
   billing: (code) => crm(`${w(code)}/billing`),
   whatsapp: (code) => crm(`${w(code)}/whatsapp`),

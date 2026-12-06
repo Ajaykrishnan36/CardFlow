@@ -15,6 +15,8 @@ import { recordKeys, sameValue, statusOption } from '../use-object-meta';
 import { formatMoney } from '@crm/lib/money';
 import { recordHref, useRecordScope, type RecordScope } from '../record-scope';
 
+import { productArt } from '@crm/lib/product-art';
+
 const COVER_LISTS = new Set(['catalog_items', 'catalog_entries', 'vehicle_stock', 'salon_products', 'property_units']);
 
 export function rowHref(scope: RecordScope, object: ObjectKey, r: RecordRow): string {
@@ -140,7 +142,11 @@ export function RecordTable({
                 </td>
                 <td className={cn('max-w-[280px] pl-1 pr-3', py)}>
                   <div className="flex items-center gap-2.5">
-                  {coverOf(r) ? <img src={scope.api.fileUrl(coverOf(r)!, true)} alt="" className="size-9 shrink-0 rounded-md border object-cover" /> : null}
+                  {coverOf(r) ? (
+                    <img src={scope.api.fileUrl(coverOf(r)!, true)} alt="" className="size-9 shrink-0 rounded-md border object-cover" />
+                  ) : coverIds.length && covers.data ? (
+                    <img src={productArt({ name: r.title, category: String((r.values as Record<string, unknown> | undefined)?.category ?? ''), label: false })} alt="" title="Sample picture" className="size-9 shrink-0 rounded-md border object-cover" />
+                  ) : null}
                   <div className="min-w-0">
                   {binMode ? (
                     <span className="block truncate font-medium text-foreground">{r.title || t('records.common.untitled')}</span>

@@ -281,7 +281,7 @@ func (h *Handler) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	if status == "" {
 		status = "pending"
 	}
-	rows, err := h.store.Pool.Query(ctx, approvalSelect+` WHERE a.workspace_id = $1 AND ($2 = 'all' OR a.status = $2) ORDER BY (a.status = 'pending') DESC, a.created_at DESC LIMIT 200`, sc.WS, status)
+	rows, err := h.store.Pool.Query(ctx, approvalSelect+` WHERE a.workspace_id = $1 AND ($2 = 'all' OR a.status = $2) ORDER BY (a.status = 'pending') DESC, a.created_at DESC LIMIT 2000`, sc.WS, status)
 	if err != nil {
 		shared.WriteError(w, r, err)
 		return
@@ -313,7 +313,8 @@ func (h *Handler) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 		x.CanDecide = ok && x.Status == "pending" && (!mine || canManageApprovals(sc))
 		list = append(list, x)
 	}
-	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": list, "kinds": approvalKinds})
+	limit, offset := pageParams(r, 50, 200)
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": pageSlice(list, limit, offset), "total": len(list), "limit": limit, "offset": offset, "kinds": approvalKinds})
 }
 
 func (h *Handler) handleDecideApproval(w http.ResponseWriter, r *http.Request) {

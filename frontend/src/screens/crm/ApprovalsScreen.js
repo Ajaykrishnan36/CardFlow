@@ -5,6 +5,9 @@ import { colors, spacing, radii } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi, errorText } from '../../services/crmApi';
 import { Loading, ErrorBox, money } from './ui';
+import { Pager } from '../../components/Pager';
+
+const PAGE = 20;
 
 /** What a request asks for: "12% discount", "₹5,000 refund". */
 export function approvalValue(a, currency) {
@@ -24,15 +27,18 @@ export function ApprovalsScreen({ onBack, onOpenRecord }) {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const load = useCallback(async () => {
     try {
-      const r = await crmApi.approvals(activeCode, 'pending');
+      const r = await crmApi.approvals(activeCode, 'pending', { limit: PAGE, offset: page * PAGE });
       setList(r.data || []);
+      setTotal(r.total || 0);
       setError('');
     } catch (e) {
       setError(errorText(e));
     }
-  }, [activeCode]);
+  }, [activeCode, page]);
   useEffect(() => { load(); }, [load]);
   const decide = async (a, status) => {
     setBusy(a.id);
@@ -54,7 +60,7 @@ export function ApprovalsScreen({ onBack, onOpenRecord }) {
           <ArrowLeft size={20} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.title}>Approvals</Text>
-        {list ? <Text style={styles.count}>{list.length} waiting</Text> : null}
+        {list ? <Text style={styles.count}>{total} waiting</Text> : null}
       </View>
       {error ? <ErrorBox message={error} onRetry={load} /> : !list ? <Loading /> : (
         <ScrollView contentContainerStyle={styles.content}
@@ -84,6 +90,7 @@ export function ApprovalsScreen({ onBack, onOpenRecord }) {
           ))}
         </ScrollView>
       )}
+      <Pager page={page} pageSize={PAGE} total={total} onPage={setPage} />
     </View>
   );
 }

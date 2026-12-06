@@ -946,7 +946,8 @@ func (h *Handler) handleCardList(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, r, err)
 		return
 	}
-	rows, err := h.store.Pool.Query(ctx, cardSelect+` WHERE `+where+` ORDER BY c.created_at DESC LIMIT 200`, args...)
+	limit, offset := pageParams(r, 50, 200)
+	rows, err := h.store.Pool.Query(ctx, cardSelect+` WHERE `+where+` ORDER BY c.created_at DESC LIMIT `+strconv.Itoa(limit)+` OFFSET `+strconv.Itoa(offset), args...)
 	if err != nil {
 		shared.WriteError(w, r, err)
 		return

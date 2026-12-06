@@ -6,9 +6,11 @@ import { useCrm } from '../../context/CrmContext';
 import { crmApi } from '../../services/crmApi';
 import { Chip, Row, Loading, ErrorBox, Empty, iconFor, money, humanize } from './ui';
 import { MOBILE_V2 } from '../../navigation/flags';
+import { Pager } from '../../components/Pager';
 import { PHOTO_LISTS, ProductCard, useCovers } from './ProductViews';
 
-const PAGE = 30;
+// One page at a time from the server (D-194).
+const PAGE = 20;
 
 /** What to show under a record's name: the first list columns that have a value. */
 function subtitleOf(row, meta, currency) {
@@ -37,7 +39,8 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
   const [status, setStatus] = useState('');
   const [state, setState] = useState('loading'); // loading | ready | error
   const [error, setError] = useState('');
-  const [more, setMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const listRef = useRef(null);
   const [refreshing, setRefreshing] = useState(false);
   const seq = useRef(0);
 
@@ -58,7 +61,7 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
           filter: preset ? JSON.stringify({ op: 'and', filters: [preset.filter] }) : undefined
         });
         if (mine !== seq.current) return;
-        setRows((prev) => (offset === 0 ? res.data || [] : [...prev, ...(res.data || [])]));
+        setRows(res.data || []);
         setTotal(res.total || 0);
         setError('');
         setState('ready');
@@ -76,11 +79,12 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
     return () => clearTimeout(t);
   }, [load, q]);
 
-  const loadMore = async () => {
-    if (more || rows.length >= total) return;
-    setMore(true);
-    await load(rows.length);
-    setMore(false);
+  // A new search or filter starts again on page 1.
+  useEffect(() => { setPage(0); }, [q, status]);
+  const goPage = async (n) => {
+    setPage(n);
+    await load(n * PAGE);
+    listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
   };
 
   const Icon = iconFor(object);
@@ -158,13 +162,12 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
               tintColor={colors.primary}
               onRefresh={async () => {
                 setRefreshing(true);
-                await load(0);
+                await load(page * PAGE);
                 setRefreshing(false);
               }}
             />
           }
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.4}
+          ref={listRef}
           renderItem={({ item }) => grid ? (
             <ProductCard
               object={object}
@@ -185,15 +188,9 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
               onPress={() => onOpenRecord(object, item.id)}
             />
           )}
-          ListFooterComponent={
-            rows.length < total ? (
-              <TouchableOpacity style={styles.more} onPress={loadMore}>
-                <Text style={styles.moreText}>{more ? 'Loading…' : `Show more (${total - rows.length} left)`}</Text>
-              </TouchableOpacity>
-            ) : null
-          }
         />
       )}
+      {state === 'ready' ? <Pager page={page} pageSize={PAGE} total={total} onPage={goPage} /> : null}
     </View>
   );
 }

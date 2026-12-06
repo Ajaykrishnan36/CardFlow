@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"cardflow-backend/internal/crm/shared"
@@ -55,6 +56,11 @@ func (h *Handler) handleCustomerHealth(w http.ResponseWriter, r *http.Request) {
 		args = append(args, sc.OwnersFor("accounts", me))
 		own = " AND a.owner_id = ANY($2::uuid[])"
 	}
+	// A name search runs on the server, so it finds accounts on every page (D-194).
+	if s := strings.TrimSpace(r.URL.Query().Get("q")); s != "" {
+		args = append(args, "%"+likeEscape(s)+"%")
+		own += " AND a.name ILIKE $" + strconv.Itoa(len(args))
+	}
 	only := r.URL.Query().Get("account")
 	if only != "" {
 		id, err := uuid.Parse(only)
@@ -65,9 +71,15 @@ func (h *Handler) handleCustomerHealth(w http.ResponseWriter, r *http.Request) {
 		args = append(args, id)
 		own += " AND a.id = $" + strconv.Itoa(len(args))
 	}
+	limit, offset := pageParams(r, 50, 200)
+	var total int
+	if err := h.store.Pool.QueryRow(ctx, `SELECT count(*) FROM crm.accounts a WHERE a.workspace_id = $1 AND a.deleted_at IS NULL`+own, args...).Scan(&total); err != nil {
+		shared.WriteError(w, r, err)
+		return
+	}
 	rows, err := h.store.Pool.Query(ctx, `SELECT a.id::text, a.name, COALESCE(a.kind, ''), COALESCE(a.industry, ''), COALESCE(i.display_name, '')
 		FROM crm.accounts a LEFT JOIN crm.identities i ON i.id = a.owner_id
-		WHERE a.workspace_id = $1 AND a.deleted_at IS NULL`+own+` ORDER BY a.updated_at DESC LIMIT 200`, args...)
+		WHERE a.workspace_id = $1 AND a.deleted_at IS NULL`+own+` ORDER BY a.updated_at DESC LIMIT `+strconv.Itoa(limit)+` OFFSET `+strconv.Itoa(offset), args...)
 	if err != nil {
 		shared.WriteError(w, r, err)
 		return
@@ -166,7 +178,7 @@ func (h *Handler) handleCustomerHealth(w http.ResponseWriter, r *http.Request) {
 	for _, a := range list {
 		a.Score = healthScore(a, now, h.wonCount(ctx, sc.WS, a.ID))
 	}
-	out := map[string]any{"data": list, "weeks": healthWeeks}
+	out := map[string]any{"data": list, "weeks": healthWeeks, "total": total, "limit": limit, "offset": offset}
 	if only != "" {
 		out["detail"] = h.accountDetail(ctx, sc.WS, list[0].ID, recs)
 	}

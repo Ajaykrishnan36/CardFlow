@@ -45,7 +45,7 @@ export function ProductCard({ object, row, cover, statusLabel, statusTone, onOpe
   const price = row.values?.unitPrice ?? row.values?.price ?? row.values?.mrp;
   return (
     <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onOpen}>
-      <AuthImage fileId={cover} style={styles.photo} />
+      <AuthImage fileId={cover} style={styles.photo} art={cover === undefined ? undefined : { name: row.title, category: row.values?.category, label: false }} />
       <Text style={styles.name} numberOfLines={2}>{row.title || 'Untitled'}</Text>
       {price != null && price !== '' ? <Text style={styles.price}>{money(price, currency)}</Text> : null}
       {statusLabel ? <View style={{ marginTop: 4, alignItems: 'flex-start' }}><StatusPill label={statusLabel} tone={statusTone || guessTone(statusLabel)} /></View> : null}
@@ -93,7 +93,7 @@ export function ProductTop({ object, record, tab, onTab, onCreateRelated }) {
             onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}>
             {photos.map((p) => <AuthImage key={p.id} fileId={p.id} style={{ width, height: 220 }} resizeMode="cover" />)}
           </ScrollView>
-        ) : <AuthImage fileId="" style={{ width, height: 180 }} />}
+        ) : <AuthImage fileId="" style={{ width, height: 220 }} art={{ name: record.title, category: record.values?.category }} />}
         {photos.length ? <Text style={styles.counter}>{Math.min(index + 1, photos.length)} / {photos.length} photos</Text> : null}
         {photos.length > 1 ? (
           <View style={styles.dots}>{photos.map((p, i) => <View key={p.id} style={[styles.dot, i === index && styles.dotOn]} />)}</View>

@@ -296,7 +296,7 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
         {product && filter !== 'people' ? (
           <View style={styles.productCard}>
             <TouchableOpacity onPress={() => openRow(product.object, product.row)}>
-              <AuthImage fileId={product.cover} style={styles.productPhoto} />
+              <AuthImage fileId={product.cover} style={styles.productPhoto} art={{ name: product.row.title, category: product.detail?.record?.values?.category }} />
               <View style={styles.productHead}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.productName} numberOfLines={1}>{product.row.title}</Text>

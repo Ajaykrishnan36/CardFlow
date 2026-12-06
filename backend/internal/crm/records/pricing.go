@@ -145,9 +145,16 @@ func (h *Handler) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	book, _ := uuid.Parse(q.Get("priceBookId"))
 	item, _ := uuid.Parse(q.Get("itemId"))
+	limit, offset := pageParams(r, 100, 500)
+	var total int
+	if err := h.store.Pool.QueryRow(r.Context(), `SELECT count(*) FROM crm.price_book_entries e WHERE e.workspace_id = $1 AND e.deleted_at IS NULL
+		AND ($2::uuid IS NULL OR e.price_book_id = $2) AND ($3::uuid IS NULL OR e.catalog_item_id = $3)`, sc.WS, nullUUID(book), nullUUID(item)).Scan(&total); err != nil {
+		shared.WriteError(w, r, err)
+		return
+	}
 	rows, err := h.store.Pool.Query(r.Context(), entrySelect+`
 		WHERE e.workspace_id = $1 AND e.deleted_at IS NULL AND ($2::uuid IS NULL OR e.price_book_id = $2) AND ($3::uuid IS NULL OR e.catalog_item_id = $3)
-		ORDER BY i.name, e.currency, e.min_quantity, e.valid_from DESC LIMIT 1000`, sc.WS, nullUUID(book), nullUUID(item))
+		ORDER BY i.name, e.currency, e.min_quantity, e.valid_from DESC LIMIT $4 OFFSET $5`, sc.WS, nullUUID(book), nullUUID(item), limit, offset)
 	if err != nil {
 		shared.WriteError(w, r, err)
 		return
@@ -162,7 +169,7 @@ func (h *Handler) handleListEntries(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, e)
 	}
-	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": list, "canManage": canManagePricing(sc), "base": h.baseCurrency(r.Context(), h.store.Pool, sc.WS)})
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": list, "total": total, "limit": limit, "offset": offset, "canManage": canManagePricing(sc), "base": h.baseCurrency(r.Context(), h.store.Pool, sc.WS)})
 }
 
 func nullUUID(id uuid.UUID) *uuid.UUID {

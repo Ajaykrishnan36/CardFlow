@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, CalendarClock, Info, Mail, MessageSquare, Phone, Search, Users } from 'lucide-react';
@@ -13,6 +13,9 @@ import { useRecordScope } from '@crm/features/records/record-scope';
 import { recordKeys } from '@crm/features/records/use-object-meta';
 import { useWorkspace, workspaceBase } from '@crm/features/workspace/workspace-context';
 import { cn } from '@crm/lib/utils';
+import { ListPager } from '@crm/components/list-pager';
+
+const HEALTH_PAGE = 50;
 
 // Accounts & contacts (D-176): every account with its owner, open pipeline, a health score,
 // twelve weeks of engagement and the last touch; pick one to see its activity day by day and
@@ -32,7 +35,18 @@ export function CustomersPage() {
   const [filter, setFilter] = useState<Band>('all');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const list = useQuery({ queryKey: ['workspace', code, 'customer-health'], queryFn: () => businessApi.customerHealth(code), staleTime: 60_000 });
+  // One page of accounts from the server; the name search runs there too (D-194).
+  const [page, setPage] = useState(1);
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => { setTerm(q.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = useQuery({
+    queryKey: ['workspace', code, 'customer-health', page, term],
+    queryFn: () => businessApi.customerHealth(code, undefined, { limit: HEALTH_PAGE, offset: (page - 1) * HEALTH_PAGE, q: term || undefined }),
+    staleTime: 60_000
+  });
   const accounts = list.data?.data ?? [];
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -51,7 +65,7 @@ export function CustomersPage() {
       <div>
         <h1 className="text-[26px] font-bold tracking-tight text-foreground">Accounts & contacts</h1>
         <p className="text-[13px] text-muted-foreground">
-          <span className="font-medium text-foreground">{accounts.length} accounts</span>{contactsTotal !== undefined ? ` · ${contactsTotal} contacts` : ''} · health worked out from activity
+          <span className="font-medium text-foreground">{list.data?.total ?? accounts.length} accounts</span>{contactsTotal !== undefined ? ` · ${contactsTotal} contacts` : ''} · health worked out from activity
         </p>
       </div>
       <div className="grid gap-4 xl:grid-cols-[1.75fr_1fr]">
@@ -127,6 +141,7 @@ export function CustomersPage() {
                       {shown.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No accounts match.</td></tr> : null}
                     </tbody>
                   </table>
+                  <ListPager page={page} pageSize={HEALTH_PAGE} total={list.data?.total ?? 0} onPage={setPage} />
                 </div>
               )}
             </>

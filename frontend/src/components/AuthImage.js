@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { createElement, useEffect, useState } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { ImageOff, Package } from 'lucide-react';
 import { colors } from '../theme';
 import { useCrm } from '../context/CrmContext';
 import { crmApi } from '../services/crmApi';
 import { IS_NATIVE, sessionToken } from '@crm/api/client';
+import { productArt } from '@crm/lib/product-art';
+import { industryOf } from '../navigation/mobile-config';
 
 // Photos are private files of the business (D-193). In a browser the sign-in cookie lets the
 // image load by its address; in the app shell the request needs the device's token, so the
@@ -23,8 +25,8 @@ function load(url) {
 }
 
 /** A record's photo by file id, with a quiet placeholder when there is none (or it fails). */
-export function AuthImage({ fileId, style, resizeMode = 'cover', placeholder: Placeholder = Package }) {
-  const { activeCode } = useCrm();
+export function AuthImage({ fileId, style, resizeMode = 'cover', placeholder: Placeholder = Package, art }) {
+  const { activeCode, context } = useCrm();
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -35,6 +37,15 @@ export function AuthImage({ fileId, style, resizeMode = 'cover', placeholder: Pl
     load(crmApi.fileUrl(activeCode, fileId, true)).then((u) => live && setSrc(u)).catch(() => live && setFailed(true));
     return () => { live = false; };
   }, [fileId, activeCode]);
+  // No photo of its own: a sample picture that fits the product (D-194), once we know there is none.
+  if (art && (!fileId || failed)) {
+    const flat = StyleSheet.flatten(style) || {};
+    return createElement('img', {
+      src: productArt({ name: art.name, category: art.category, industry: industryOf(context), label: art.label !== false }),
+      alt: '',
+      style: { width: flat.width || '100%', height: flat.height || 120, borderRadius: flat.borderRadius || 0, objectFit: 'cover', display: 'block', backgroundColor: '#EEF2F7' }
+    });
+  }
   if (!fileId || failed || !src) {
     const Icon = failed ? ImageOff : Placeholder;
     return (

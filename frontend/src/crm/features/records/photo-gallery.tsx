@@ -7,6 +7,7 @@ import type { FieldDef, ObjectKey } from '@crm/api/types';
 import { cn } from '@crm/lib/utils';
 import { recordKeys } from './use-object-meta';
 import { useRecordScope } from './record-scope';
+import { productArt } from '@crm/lib/product-art';
 
 // Product photos on the desktop (D-193): the record's photo field as a gallery at the top of
 // its page — a big cover and the others beside it — with add and remove. The first photo is
@@ -19,7 +20,7 @@ export function photoField(fields: FieldDef[]): FieldDef | undefined {
   return fields.find((f) => f.type === 'files' && /photo|image|picture/i.test(f.key));
 }
 
-export function PhotoGallery({ object, id, field, canWrite }: { object: ObjectKey; id: string; field: string; canWrite: boolean }) {
+export function PhotoGallery({ object, id, field, canWrite, name, category }: { object: ObjectKey; id: string; field: string; canWrite: boolean; name?: string; category?: string }) {
   const scope = useRecordScope();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -63,7 +64,10 @@ export function PhotoGallery({ object, id, field, canWrite }: { object: ObjectKe
           {shown ? (
             <img src={scope.api.fileUrl(shown.id, true)} alt="" className="size-full object-cover" />
           ) : (
-            <span className="text-[13px] text-muted-foreground">No photos yet</span>
+            <>
+              <img src={productArt({ name, category })} alt="" className="size-full object-cover" />
+              <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Sample picture — add a photo</span>
+            </>
           )}
           {photos.length ? (
             <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-foreground shadow-sm">

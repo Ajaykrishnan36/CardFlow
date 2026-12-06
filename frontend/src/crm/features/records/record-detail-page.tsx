@@ -538,7 +538,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
             {tab === 'details' ? (
               <div className="space-y-3 p-3 sm:p-4">
                 {formError && editing ? <Alert tone="danger">{formError}</Alert> : null}
-                {photoField(meta.fields) ? <PhotoGallery object={object} id={id} field={photoField(meta.fields)!.key} canWrite={canEdit} /> : null}
+                {photoField(meta.fields) ? <PhotoGallery object={object} id={id} field={photoField(meta.fields)!.key} canWrite={canEdit} name={record.title} category={String(record.values?.category ?? '')} /> : null}
                 {meta.layout.sections.length === 0 ? (
                   <EmptyState
                     icon={LayoutTemplate}
