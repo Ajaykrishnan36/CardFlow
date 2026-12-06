@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { createElement, useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { CrmProvider } from './context/CrmContext';
 import { AppNavigator } from './navigation/AppNavigator';
@@ -12,7 +12,10 @@ export default function MobileRoot({ onUnavailable, onSignOut }) {
     // Native shell only (no-op on web): asks for notification permission.
     initPushNotifications();
   }, []);
-  return (
+  // The phone's text fields show their own focused border; the desktop's focus outline
+  // (crm.css :focus-visible) would draw a second box inside them, so it is off for them here.
+  return createElement('div', { className: 'cf-mobile', style: { display: 'contents' } },
+    createElement('style', null, '.cf-mobile input:focus-visible, .cf-mobile textarea:focus-visible { outline: none; }'),
     <AuthProvider onUnavailable={onUnavailable} onSignOut={onSignOut}>
       <CrmProvider>
         <AppNavigator />
