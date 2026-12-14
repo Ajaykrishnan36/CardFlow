@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -48,6 +49,22 @@ func TestMoveDatabase(t *testing.T) {
 	os.Setenv("CRM_TRANSFER_TOKEN", "test-token-0123456789-0123456789-abc")
 	r := chi.NewRouter()
 	im.Routes(r)
+	// Switched on by date alone: no token needed, but still only this key's bundles.
+	os.Unsetenv("CRM_TRANSFER_TOKEN")
+	os.Setenv("CRM_TRANSFER_UNTIL", time.Now().Add(48*time.Hour).Format("2006-01-02"))
+	if !enabled() {
+		t.Fatal("a date two days ahead switches the endpoint on")
+	}
+	os.Setenv("CRM_TRANSFER_UNTIL", time.Now().Add(10*24*time.Hour).Format("2006-01-02"))
+	if enabled() {
+		t.Fatal("a date more than 3 days ahead is refused")
+	}
+	os.Setenv("CRM_TRANSFER_UNTIL", time.Now().Add(-24*time.Hour).Format("2006-01-02"))
+	if enabled() {
+		t.Fatal("a past date is off")
+	}
+	os.Unsetenv("CRM_TRANSFER_UNTIL")
+	os.Setenv("CRM_TRANSFER_TOKEN", "test-token-0123456789-0123456789-abc")
 	post := func(mode, tok string, body []byte) (int, map[string]any) {
 		req := httptest.NewRequest("POST", "/platform/transfer/import?mode="+mode, bytes.NewReader(body))
 		req.Header.Set("X-Transfer-Token", tok)

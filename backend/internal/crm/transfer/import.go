@@ -31,12 +31,29 @@ type Importer struct {
 
 func token() string { return strings.TrimSpace(os.Getenv("CRM_TRANSFER_TOKEN")) }
 
-// Routes adds the endpoint only while CRM_TRANSFER_TOKEN (32+ characters) is set.
+// until: CRM_TRANSFER_UNTIL (a date, at most 3 days ahead) switches the endpoint on until
+// then; it switches itself off afterwards.
+func until() (time.Time, bool) {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(os.Getenv("CRM_TRANSFER_UNTIL")))
+	if err != nil {
+		return time.Time{}, false
+	}
+	now := time.Now()
+	return d, d.After(now) && d.Before(now.Add(72*time.Hour))
+}
+
+func enabled() bool {
+	_, ok := until()
+	return ok || len(token()) >= 32
+}
+
+// Routes adds the endpoint only while CRM_TRANSFER_UNTIL (a near date) or CRM_TRANSFER_TOKEN
+// (32+ characters) is set. Either way a bundle must be sealed with this server's own key.
 func (im *Importer) Routes(r chi.Router) {
-	if len(token()) < 32 {
+	if !enabled() {
 		return
 	}
-	slog.Warn("crm transfer: the one-time import endpoint is ON — remove CRM_TRANSFER_TOKEN when the move is done")
+	slog.Warn("crm transfer: the one-time import endpoint is ON — remove CRM_TRANSFER_UNTIL / CRM_TRANSFER_TOKEN when the move is done")
 	r.Post("/platform/transfer/import", im.handle)
 }
 
@@ -67,8 +84,11 @@ func summarize(ctx context.Context, q interface {
 }
 
 func (im *Importer) handle(w http.ResponseWriter, r *http.Request) {
-	want := token()
-	if len(want) < 32 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Transfer-Token")), []byte(want)) != 1 {
+	if !enabled() {
+		http.NotFound(w, r)
+		return
+	}
+	if want := token(); len(want) >= 32 && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Transfer-Token")), []byte(want)) != 1 {
 		http.NotFound(w, r)
 		return
 	}
