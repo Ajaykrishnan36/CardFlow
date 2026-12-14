@@ -222,6 +222,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, cardflowEnv string) *Module {
 	go m.records.BackfillOpeningPayments(context.Background())
 	go m.records.BackfillRefunds(context.Background())
 	go m.records.BackfillTerritories(context.Background())
+	go m.records.BackfillFiles(context.Background())
 	slog.Info("CRM module ready", "env", cfg.AppEnv, "base_url", cfg.BaseURL)
 	return m
 }
@@ -285,6 +286,7 @@ func (m *Module) Mount(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(identity.RequireOwner)
 			m.billing.OwnerRoutes(r)
+			m.records.OwnerRoutes(r)
 		})
 		m.records.Routes(r)
 		m.records.PublicRoutes(r)
@@ -322,4 +324,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// BackfillFiles brings files saved before live links up to date (D-199); it also runs at start.
+func (m *Module) BackfillFiles(ctx context.Context) {
+	if m.records != nil {
+		m.records.BackfillFiles(ctx)
+	}
 }

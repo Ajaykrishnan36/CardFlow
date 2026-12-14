@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CreditCard } from "lucide-react";
+import { CreditCard, FileCheck2 } from "lucide-react";
+import { ownerFilesApi } from "@crm/api/endpoints";
+import { bytes } from "@crm/features/billing/storage-page";
 import {
   ownerBillingApi,
   type BillingPeriod,
@@ -54,6 +56,7 @@ export function OwnerBillingPage() {
         <div className="space-y-5">
           <Settings data={q.data} />
           <StorageSettings data={q.data} />
+          <FileCheck />
           <Payments data={q.data} />
         </div>
       )}
@@ -368,5 +371,75 @@ function StorageSettings({ data }: { data: OwnerBilling }) {
         </form>
       </div>
     </Card>
+  );
+}
+
+/** Every business's files (D-199): older files caught up (category, thumbnail, cover), and
+ * — on "Check every file" — each one read back to prove its link works. */
+function FileCheck() {
+  const [verify, setVerify] = useState(false);
+  const q = useQuery({ queryKey: ["platform", "files", "health", verify], queryFn: () => ownerFilesApi.health(verify) });
+  const d = q.data ? { ...q.data, unreadable: q.data.unreadable ?? [], businesses: q.data.businesses ?? [], sample: q.data.sample ?? [] } : undefined;
+  const left = d ? d.withoutCategory + d.photosWithoutThumb + d.productsWithoutCover : 0;
+  const bad = d ? d.missingBytes + d.unreadable.length : 0;
+  return (
+    <Card>
+      <CardHeader
+        title="Files check"
+        description="Every uploaded photo, PDF and document in every business, and whether its live links work."
+        actions={
+          <Button variant="outline" size="sm" loading={q.isFetching && verify} onClick={() => (verify ? void q.refetch() : setVerify(true))}>
+            <FileCheck2 /> Check every file
+          </Button>
+        }
+      />
+      <div className="space-y-3 px-4 pb-4 text-sm">
+        {q.isPending ? (
+          <Skeleton className="h-20" />
+        ) : q.isError || !d ? (
+          <Alert tone="danger">Couldn't load the files check.</Alert>
+        ) : (
+          <>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <Stat label="Files" value={`${d.files}`} sub={bytes(d.bytes)} />
+              <Stat label="Kept in" value={d.inBucket ? `${d.inDatabase} DB · ${d.inBucket} bucket` : "Database"} sub={`${d.businesses.length} businesses`} />
+              <Stat label="Older files to catch up" value={`${left}`} sub={left ? "done automatically at the next start" : "all up to date"} tone={left ? "warning" : "success"} />
+              <Stat label="Broken files" value={`${bad}`} sub={verify ? `${d.verified} files opened and checked` : "press Check every file"} tone={bad ? "danger" : "success"} />
+            </div>
+            {d.unreadable.length ? (
+              <Alert tone="danger">
+                These files can't be read: {d.unreadable.slice(0, 20).join("; ")}
+                {d.unreadable.length > 20 ? ` and ${d.unreadable.length - 20} more` : ""}
+              </Alert>
+            ) : null}
+            {d.sample.length ? (
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Oldest files — open to check their links</p>
+                <ul className="divide-y rounded-lg border">
+                  {d.sample.map((s) => (
+                    <li key={s.previewUrl} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                      <span className="min-w-0 flex-1 truncate">{s.name} <span className="text-muted-foreground">· {s.business}</span></span>
+                      <a className="text-primary hover:underline" href={s.previewUrl} target="_blank" rel="noreferrer">Preview</a>
+                      <a className="text-primary hover:underline" href={s.downloadUrl}>Download</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "success" | "warning" | "danger" }) {
+  const color = tone === "danger" ? "text-danger" : tone === "warning" ? "text-warning" : tone === "success" ? "text-success" : "";
+  return (
+    <div className="rounded-lg border px-3 py-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={`text-lg font-semibold ${color}`}>{value}</p>
+      <p className="text-xs text-muted-foreground">{sub}</p>
+    </div>
   );
 }

@@ -1792,6 +1792,25 @@ export interface OwnerBilling {
   storagePlans: StoragePlan[];
 }
 
+/** The owner's check of every business's files (D-199). */
+export interface FileHealth {
+  files: number;
+  bytes: number;
+  inDatabase: number;
+  inBucket: number;
+  withoutCategory: number;
+  photosWithoutThumb: number;
+  productsWithoutCover: number;
+  missingBytes: number;
+  verified: number;
+  unreadable: string[];
+  businesses: Array<{ business: string; code: string; files: number; bytes: number }>;
+  sample: Array<{ business: string; name: string; previewUrl: string; downloadUrl: string }>;
+}
+export const ownerFilesApi = {
+  health: (verify = false) => api<FileHealth>(`/platform/files/health${verify ? '?verify=1' : ''}`)
+};
+
 export const ownerBillingApi = {
   get: () => api<OwnerBilling>('/platform/billing'),
   save: (body: { enabled: boolean; prices: Record<BillingPeriod, number>; freeStorageMB?: number; storagePrices?: Record<string, number> }) => api<OwnerBilling>('/platform/billing', { method: 'PUT', body }),
