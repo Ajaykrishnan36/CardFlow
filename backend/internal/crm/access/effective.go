@@ -107,11 +107,17 @@ func Combine(sources []grantSource, modules map[string]bool, products []ProductR
 	sort.Strings(e.Modules)
 
 	caps := map[string][]string{}
+	// Each source is normalized once (not once per object: that made every request cost
+	// objects² work, seconds on a small server with a hundred custom objects).
+	norm := make([]Rules, len(sources))
+	for i, s := range sources {
+		norm[i] = Normalize(s.rules)
+	}
 	for _, o := range CatalogObjects() {
 		eo := EffectiveObject{Actions: []string{}, Scope: "own", Sources: []string{}, ModuleEnabled: modules[o.Module]}
 		set := map[string]bool{}
-		for _, s := range sources {
-			r := Normalize(s.rules)
+		for i, s := range sources {
+			r := norm[i]
 			acts, ok := r.Objects[o.Key]
 			if !ok {
 				continue
@@ -133,8 +139,8 @@ func Combine(sources []grantSource, modules map[string]bool, products []ProductR
 		// (grants add up, D-30); the most open level wins.
 		granting := []Rules{}
 		restricted := map[string]bool{}
-		for _, s := range sources {
-			r := Normalize(s.rules)
+		for i := range sources {
+			r := norm[i]
 			if len(r.Objects[o.Key]) == 0 {
 				continue
 			}
@@ -159,8 +165,8 @@ func Combine(sources []grantSource, modules map[string]bool, products []ProductR
 		}
 		e.Objects[o.Key] = eo
 	}
-	for _, s := range sources {
-		for _, c := range Normalize(s.rules).Capabilities {
+	for i, s := range sources {
+		for _, c := range norm[i].Capabilities {
 			caps[c] = append(caps[c], s.label)
 		}
 	}

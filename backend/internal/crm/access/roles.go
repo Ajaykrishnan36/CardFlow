@@ -114,13 +114,23 @@ func RecordActions(extra ...string) []string {
 var (
 	customMu      sync.RWMutex
 	customObjects []CatalogObject
+	// catalogIndex finds an object by key without copying the catalog (Normalize looks up
+	// every object of every role on every request; nil until custom objects are set).
+	catalogIndex map[string]CatalogObject
 )
 
 // SetCustomObjects replaces the objects defined as data (the record engine calls it
 // whenever object definitions change).
 func SetCustomObjects(list []CatalogObject) {
+	idx := make(map[string]CatalogObject, len(builtinObjects)+len(list))
+	for _, o := range append(append([]CatalogObject{}, builtinObjects...), list...) {
+		if _, dup := idx[o.Key]; !dup { // the first object with a key wins, as in the catalog order
+			idx[o.Key] = o
+		}
+	}
 	customMu.Lock()
 	customObjects = append([]CatalogObject{}, list...)
+	catalogIndex = idx
 	customMu.Unlock()
 }
 
@@ -203,7 +213,14 @@ func RankFor(r Rules) int {
 }
 
 func objectAllowed(obj string) (CatalogObject, bool) {
-	for _, o := range CatalogObjects() {
+	customMu.RLock()
+	idx := catalogIndex
+	customMu.RUnlock()
+	if idx != nil {
+		o, ok := idx[obj]
+		return o, ok
+	}
+	for _, o := range builtinObjects {
 		if o.Key == obj {
 			return o, true
 		}
