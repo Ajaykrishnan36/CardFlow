@@ -58,3 +58,12 @@ func (h *Handler) getBlob(ctx context.Context, inline []byte, key string) ([]byt
 	}
 	return shared.Decrypt(h.cfg.EncryptionKey, sealed)
 }
+
+// roomFor refuses a file that would take the business past its storage (D-198): the free
+// space plus any storage packs it has bought. freeing is what the upload replaces.
+func (h *Handler) roomFor(ctx context.Context, ws uuid.UUID, adding, freeing int64) error {
+	var code string
+	var platform bool
+	_ = h.store.Pool.QueryRow(ctx, `SELECT code, is_platform FROM crm.workspaces WHERE id = $1`, ws).Scan(&code, &platform)
+	return h.billing.CheckRoom(ctx, ws, platform, code, adding, freeing)
+}

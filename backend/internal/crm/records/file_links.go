@@ -387,13 +387,9 @@ func (h *Handler) handleReplaceFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc := scopeFrom(r.Context())
-	if h.fileStore == nil {
-		var used int64
-		_ = h.store.Pool.QueryRow(r.Context(), `SELECT COALESCE(sum(size_bytes), 0) FROM crm.files WHERE workspace_id = $1 AND deleted_at IS NULL`, sc.WS).Scan(&used)
-		if used-int64(old.Size)+int64(len(up.data)) > maxWorkspaceFileBytes {
-			shared.WriteError(w, r, shared.NewError(http.StatusInsufficientStorage, "storage_full", "This workspace has used its 250 MB of file storage. Delete old files first."))
-			return
-		}
+	if err := h.roomFor(r.Context(), sc.WS, int64(len(up.data)), int64(old.Size)); err != nil {
+		shared.WriteError(w, r, err)
+		return
 	}
 	a := actorFromRequest(r, "ui")
 	var nf FileInfo

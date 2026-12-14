@@ -399,7 +399,6 @@ func (h *Handler) handleDeleteTimelineItem(w http.ResponseWriter, r *http.Reques
 // ---- files ----
 
 const maxFileBytes = 10 << 20
-const maxWorkspaceFileBytes = 250 << 20
 
 type FileInfo struct {
 	ID          string    `json:"id"`
@@ -453,10 +452,8 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, r, shared.Validation(map[string]string{"docType": "Pick what this document is."}))
 		return
 	}
-	var used int64
-	_ = h.store.Pool.QueryRow(r.Context(), `SELECT COALESCE(sum(size_bytes), 0) FROM crm.files WHERE workspace_id = $1 AND deleted_at IS NULL`, ws).Scan(&used)
-	if h.fileStore == nil && used+int64(len(data)) > maxWorkspaceFileBytes {
-		shared.WriteError(w, r, shared.NewError(http.StatusInsufficientStorage, "storage_full", "This workspace has used its 250 MB of file storage. Delete old files first."))
+	if err := h.roomFor(r.Context(), ws, int64(len(data)), 0); err != nil {
+		shared.WriteError(w, r, err)
 		return
 	}
 	a := actorFromRequest(r, "ui")

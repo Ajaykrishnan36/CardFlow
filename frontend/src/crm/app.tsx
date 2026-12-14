@@ -32,6 +32,7 @@ import { AppsPage } from './features/owner/apps-page';
 import { CustomerDetailPage, CustomersPage } from './features/owner/customers-page';
 import { OwnerBillingPage } from './features/owner/billing-page';
 import { BillingPage } from './features/billing/billing-panel';
+import { StoragePage } from './features/billing/storage-page';
 import { ProductObjectDetailPage, ProductObjectsPage } from './features/objects/product-objects';
 import { NotFoundPage } from '@crm/features/system/pages';
 
@@ -234,6 +235,7 @@ function workspaceRoutes(prefix: string) {
               <Route path="work" element={<TeamWorkPage />} />
               <Route path="settings/access" element={<WorkspaceAccessPage />} />
               <Route path="settings/billing" element={<BillingPage />} />
+              <Route path="settings/storage" element={<StoragePage />} />
               <Route path="settings/business" element={<BusinessProfilePage />} />
               <Route path="settings/whatsapp" element={<WhatsAppSettingsPage />} />
               <Route path="cards" element={<CardsPage />} />

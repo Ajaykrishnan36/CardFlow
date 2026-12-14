@@ -1718,9 +1718,45 @@ export const billingApi = (code: string) => {
   return {
     overview: () => api<BillingOverview>(base),
     order: (body: { period: BillingPeriod; membershipIds: string[] }) => api<BillingOrder>(`${base}/orders`, { method: 'POST', body }),
-    verify: (body: RazorpayResult) => api<{ paid: boolean; members: number; status: import('./types').BillingStatus }>(`${base}/verify`, { method: 'POST', body })
+    verify: (body: RazorpayResult) => api<{ paid: boolean; members: number; status: import('./types').BillingStatus }>(`${base}/verify`, { method: 'POST', body }),
+    /** File storage (D-198): free space, and yearly plans of 500 MB, 1 GB or 10 GB. */
+    storage: () => api<StorageOverview>(`${base}/storage`),
+    storageOrder: (body: { plan: string }) => api<BillingOrder>(`${base}/storage/orders`, { method: 'POST', body })
   };
 };
+
+export interface StoragePlan { key: string; label: string; mb: number; price: number; available: boolean }
+export interface StoragePack {
+  id: string;
+  plan: string;
+  label: string;
+  mb: number;
+  startsAt: string;
+  endsAt: string;
+  /** active now, upcoming (a renewal waiting its turn) or ended. */
+  state: 'active' | 'upcoming' | 'ended';
+  method: string;
+}
+export interface StorageUse {
+  unlimited: boolean;
+  usedBytes: number;
+  freeBytes: number;
+  limitBytes: number;
+  files: number;
+  byKind: Array<{ kind: 'photos' | 'pdfs' | 'videos' | 'documents'; bytes: number; files: number }>;
+  /** The plan giving the space now; none: the free space. */
+  current?: StoragePack;
+  packs: StoragePack[];
+}
+export interface StorageOverview {
+  storage: StorageUse;
+  freeMB: number;
+  plans: StoragePlan[];
+  months: number;
+  currency: string;
+  canBuy: boolean;
+  paymentsReady: boolean;
+}
 
 export interface OwnerBillingOrder {
   id: string;
@@ -1738,6 +1774,10 @@ export interface OwnerBillingOrder {
   /** razorpay, or how the owner was paid offline (D-172). */
   method?: string;
   reference?: string;
+  /** members, or storage with the plan bought (D-198). */
+  kind?: 'members' | 'storage';
+  storagePlan?: string;
+  storageMB?: number;
 }
 export interface OwnerBilling {
   enabled: boolean;
@@ -1748,11 +1788,16 @@ export interface OwnerBilling {
   prices: BillingPrice[];
   orders: OwnerBillingOrder[];
   collectedPaise: number;
+  freeStorageMB: number;
+  storagePlans: StoragePlan[];
 }
 
 export const ownerBillingApi = {
   get: () => api<OwnerBilling>('/platform/billing'),
-  save: (body: { enabled: boolean; prices: Record<BillingPeriod, number> }) => api<OwnerBilling>('/platform/billing', { method: 'PUT', body }),
+  save: (body: { enabled: boolean; prices: Record<BillingPeriod, number>; freeStorageMB?: number; storagePrices?: Record<string, number> }) => api<OwnerBilling>('/platform/billing', { method: 'PUT', body }),
+  /** Storage paid in hand, or given free, for one business (D-198). */
+  grantStorage: (body: { code: string; plan: string; months?: number; method: 'cash' | 'upi' | 'bank' | 'cheque' | 'free'; amount?: number; reference?: string }) =>
+    api<StorageUse>('/platform/billing/storage', { method: 'POST', body }),
   /** The owner renews members of a business with a payment taken in hand (no Razorpay). */
   renew: (workspaceId: string, body: { plan: BillingPeriod; method: 'cash' | 'upi' | 'bank' | 'cheque'; amount?: number; reference?: string; membershipIds: string[] }) =>
     api<{ members: { membershipId: string; paidUntil?: string }[] }>(`/platform/workspaces/${encodeURIComponent(workspaceId)}/renew`, { method: 'POST', body })

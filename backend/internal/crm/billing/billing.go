@@ -55,10 +55,14 @@ func monthsOf(key string) int {
 type Settings struct {
 	Enabled bool           `json:"enabled"`
 	Prices  map[string]int `json:"prices"`
+	// File storage (D-198): free space per business, and each yearly plan's price (rupees).
+	FreeStorageMB int            `json:"freeStorageMB"`
+	StoragePrices map[string]int `json:"storagePrices"`
 }
 
 func defaultSettings() Settings {
-	return Settings{Enabled: true, Prices: map[string]int{"1m": 499, "3m": 1399, "6m": 2599, "12m": 4799}}
+	return Settings{Enabled: true, Prices: map[string]int{"1m": 499, "3m": 1399, "6m": 2599, "12m": 4799},
+		FreeStorageMB: defaultFreeStorageMB, StoragePrices: defaultStoragePrices()}
 }
 
 type Service struct {
@@ -94,6 +98,14 @@ func (s *Service) Settings(ctx context.Context) Settings {
 			for k, v := range stored.Prices {
 				if monthsOf(k) > 0 && v > 0 {
 					st.Prices[k] = v
+				}
+			}
+			if stored.FreeStorageMB > 0 {
+				st.FreeStorageMB = stored.FreeStorageMB
+			}
+			for k, v := range stored.StoragePrices {
+				if _, ok := storagePlanOf(k); ok && v > 0 {
+					st.StoragePrices[k] = v
 				}
 			}
 		}
@@ -259,6 +271,7 @@ func (s *Service) MemberRoutes(r chi.Router, scopeFn func(*http.Request) Scope) 
 	r.Get("/billing", func(w http.ResponseWriter, r *http.Request) { s.handleOverview(w, r, scopeFn(r)) })
 	r.Post("/billing/orders", func(w http.ResponseWriter, r *http.Request) { s.handleCreateOrder(w, r, scopeFn(r)) })
 	r.Post("/billing/verify", func(w http.ResponseWriter, r *http.Request) { s.handleVerify(w, r, scopeFn(r)) })
+	s.storageRoutes(r, scopeFn)
 }
 
 type priceRow struct {
@@ -447,8 +460,11 @@ func (s *Service) markPaid(ctx context.Context, orderID, paymentID string, ws *u
 	var ids []uuid.UUID
 	var amount int64
 	var startedBy *uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT id, workspace_id, status, months, membership_ids, amount_paise, paid_by FROM crm.billing_orders
-		WHERE razorpay_order_id = $1 FOR UPDATE`, orderID).Scan(&id, &wsID, &status, &months, &ids, &amount, &startedBy)
+	var kind, method string
+	var storagePlan *string
+	var storageMB *int
+	err = tx.QueryRow(ctx, `SELECT id, workspace_id, status, months, membership_ids, amount_paise, paid_by, kind, storage_plan, storage_mb, method FROM crm.billing_orders
+		WHERE razorpay_order_id = $1 FOR UPDATE`, orderID).Scan(&id, &wsID, &status, &months, &ids, &amount, &startedBy, &kind, &storagePlan, &storageMB, &method)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errOrderNotFound
 	}
@@ -461,7 +477,16 @@ func (s *Service) markPaid(ctx context.Context, orderID, paymentID string, ws *u
 	if status == "paid" {
 		return len(ids), nil
 	}
-	if _, err := tx.Exec(ctx, `
+	if kind == "storage" && storagePlan != nil && storageMB != nil {
+		// A storage plan (D-198): starts now, or after the current plan when renewing.
+		payer := actor
+		if payer == nil {
+			payer = startedBy
+		}
+		if err := addPack(ctx, tx, wsID, *storagePlan, *storageMB, months, &id, method, "", payer); err != nil {
+			return 0, err
+		}
+	} else if _, err := tx.Exec(ctx, `
 		UPDATE crm.memberships SET paid_until = GREATEST(COALESCE(paid_until, now()), now()) + make_interval(months => $3)
 		WHERE workspace_id = $1 AND id = ANY($2)`, wsID, ids, months); err != nil {
 		return 0, err
@@ -470,18 +495,18 @@ func (s *Service) markPaid(ctx context.Context, orderID, paymentID string, ws *u
 		paid_by = COALESCE(paid_by, $3) WHERE id = $1`, id, paymentID, actor); err != nil {
 		return 0, err
 	}
-	kind := "identity"
+	actorKind := "identity"
 	if actor == nil {
-		kind = "system"
+		actorKind = "system"
 	}
-	if err := shared.WriteAudit(ctx, tx, shared.AuditEvent{WorkspaceID: &wsID, ActorID: actor, ActorKind: kind, Action: "billing.paid", EntityType: "billing_order", EntityID: &id,
-		After: map[string]any{"members": len(ids), "months": months, "amountPaise": amount, "paymentId": paymentID}}); err != nil {
+	if err := shared.WriteAudit(ctx, tx, shared.AuditEvent{WorkspaceID: &wsID, ActorID: actor, ActorKind: actorKind, Action: "billing.paid", EntityType: "billing_order", EntityID: &id,
+		After: map[string]any{"kind": kind, "storagePlan": storagePlan, "members": len(ids), "months": months, "amountPaise": amount, "paymentId": paymentID}}); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	if s.onPaid != nil {
+	if s.onPaid != nil && kind != "storage" {
 		payer := actor
 		if payer == nil {
 			payer = startedBy // settled by Razorpay's webhook: the person who started the payment
@@ -655,6 +680,7 @@ func (s *Service) handleWebhook(w http.ResponseWriter, r *http.Request) {
 func (s *Service) OwnerRoutes(r chi.Router) {
 	r.Get("/platform/billing", s.handleOwnerGet)
 	r.Put("/platform/billing", s.handleOwnerSave)
+	r.Post("/platform/billing/storage", s.handleOwnerGrantStorage)
 }
 
 type ownerOrder struct {
@@ -673,13 +699,17 @@ type ownerOrder struct {
 	// Method: razorpay, or how the owner was paid outside it (cash, upi, bank) (D-172).
 	Method    string `json:"method"`
 	Reference string `json:"reference,omitempty"`
+	// Kind: members, or storage with the plan bought (D-198).
+	Kind        string  `json:"kind"`
+	StoragePlan *string `json:"storagePlan,omitempty"`
+	StorageMB   *int    `json:"storageMB,omitempty"`
 }
 
 func (s *Service) handleOwnerGet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rows, err := s.pool.Query(ctx, `
 		SELECT o.id, w.name, w.code, COALESCE(i.display_name, ''), o.period, cardinality(o.membership_ids), o.amount_paise, o.status,
-		       o.razorpay_order_id, COALESCE(o.razorpay_payment_id, ''), o.created_at, o.paid_at, o.method, COALESCE(o.reference, '')
+		       o.razorpay_order_id, COALESCE(o.razorpay_payment_id, ''), o.created_at, o.paid_at, o.method, COALESCE(o.reference, ''), o.kind, o.storage_plan, o.storage_mb
 		FROM crm.billing_orders o JOIN crm.workspaces w ON w.id = o.workspace_id
 		LEFT JOIN crm.identities i ON i.id = o.paid_by
 		ORDER BY o.created_at DESC LIMIT 200`)
@@ -692,7 +722,7 @@ func (s *Service) handleOwnerGet(w http.ResponseWriter, r *http.Request) {
 	var collected int64
 	for rows.Next() {
 		var o ownerOrder
-		if err := rows.Scan(&o.ID, &o.Business, &o.Code, &o.PaidBy, &o.Period, &o.Members, &o.AmountPaise, &o.Status, &o.OrderID, &o.PaymentID, &o.CreatedAt, &o.PaidAt, &o.Method, &o.Reference); err != nil {
+		if err := rows.Scan(&o.ID, &o.Business, &o.Code, &o.PaidBy, &o.Period, &o.Members, &o.AmountPaise, &o.Status, &o.OrderID, &o.PaymentID, &o.CreatedAt, &o.PaidAt, &o.Method, &o.Reference, &o.Kind, &o.StoragePlan, &o.StorageMB); err != nil {
 			shared.WriteError(w, r, err)
 			return
 		}
@@ -708,6 +738,8 @@ func (s *Service) handleOwnerGet(w http.ResponseWriter, r *http.Request) {
 		"testMode":       strings.HasPrefix(s.cfg.KeyID, "rzp_test_"),
 		"webhookReady":   s.cfg.WebhookSecret != "",
 		"prices":         s.priceList(ctx),
+		"freeStorageMB":  st.FreeStorageMB,
+		"storagePlans":   s.Plans(ctx),
 		"orders":         orders,
 		"collectedPaise": collected,
 	})
@@ -721,7 +753,27 @@ func (s *Service) handleOwnerSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fields := map[string]string{}
-	out := Settings{Enabled: in.Enabled, Prices: map[string]int{}}
+	cur := s.Settings(ctx)
+	out := Settings{Enabled: in.Enabled, Prices: map[string]int{}, FreeStorageMB: cur.FreeStorageMB, StoragePrices: map[string]int{}}
+	for k, v := range cur.StoragePrices {
+		out.StoragePrices[k] = v
+	}
+	if in.FreeStorageMB != 0 {
+		if in.FreeStorageMB < 1 || in.FreeStorageMB > 1024*1024 {
+			fields["freeStorageMB"] = "Enter free storage from 1 MB to 1,048,576 MB (1 TB)."
+		}
+		out.FreeStorageMB = in.FreeStorageMB
+	}
+	for k, v := range in.StoragePrices {
+		if _, ok := storagePlanOf(k); !ok {
+			continue
+		}
+		if v < 1 || v > 1000000 {
+			fields["storagePrices."+k] = "Enter a price from ₹1 to ₹10,00,000 a year."
+			continue
+		}
+		out.StoragePrices[k] = v
+	}
 	for _, p := range periods {
 		v := in.Prices[p.Key]
 		if v < 1 || v > 1000000 {

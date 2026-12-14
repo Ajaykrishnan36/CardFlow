@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform } from 'react-native';
-import { ArrowLeft, ChevronRight, Store, ShieldCheck, MessageCircle, User, Bell, Palette, Monitor, CreditCard, LifeBuoy, ScanLine } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Store, ShieldCheck, MessageCircle, User, Bell, Palette, Monitor, CreditCard, LifeBuoy, ScanLine, HardDrive } from 'lucide-react';
 import { colors, spacing, radii } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi } from '../../services/crmApi';
@@ -8,6 +8,8 @@ import { NotificationSettings } from '../../components/NotificationSettings';
 import { ThemeSettings } from '../../components/ThemeSettings';
 import { DESKTOP_SETTINGS } from '../../navigation/mobile-config';
 import { usePlan, daysLeft } from './SideDrawer';
+import { billingApi } from '@crm/api/endpoints';
+import { StorageScreen, bytes } from './StorageScreen';
 
 function fmt(iso) {
   return iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -37,6 +39,7 @@ export function SettingsScreen({ onBack, onOpenPath, onOpenBilling, onOpenProfil
   const [page, setPage] = useState('');
   const [wa, setWa] = useState(null);
   const [team, setTeam] = useState(null);
+  const [space, setSpace] = useState(null);
   const navHas = (key) => navigation.some((n) => n.key === key);
   const manages = navHas('admin');
 
@@ -44,12 +47,14 @@ export function SettingsScreen({ onBack, onOpenPath, onOpenBilling, onOpenProfil
     let live = true;
     if (activeCode && navHas('whatsapp')) crmApi.whatsapp(activeCode).then((r) => live && setWa(r)).catch(() => {});
     if (activeCode && manages) crmApi.billing(activeCode).then((r) => live && setTeam((r.members || []).length)).catch(() => {});
+    if (activeCode && page === '') billingApi(activeCode).storage().then((r) => live && setSpace(r.storage)).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCode, manages]);
+  }, [activeCode, manages, page]);
 
   if (page === 'notifications') return <NotificationSettings onBack={() => setPage('')} />;
   if (page === 'theme') return <ThemeSettings onBack={() => setPage('')} />;
+  if (page === 'storage') return <StorageScreen onBack={() => setPage('')} />;
 
   const left = daysLeft(plan?.paidUntil);
   const deskItems = navigation.filter((n) => n.group === 'Settings' && DESKTOP_SETTINGS.includes(n.label)).map((n) => n.label);
@@ -102,6 +107,11 @@ export function SettingsScreen({ onBack, onOpenPath, onOpenBilling, onOpenProfil
           <Item icon={ScanLine} title="My business card & listing" subtitle="Digital card, QR and directory listing" onPress={onOpenListing} />
           <Item icon={Bell} title="Notifications" subtitle="Push notifications on this device" onPress={() => setPage('notifications')} />
           <Item icon={Palette} title="Theme" subtitle="Colour and dark mode" onPress={() => setPage('theme')} />
+          {space ? (
+            <Item icon={HardDrive} title="Storage"
+              subtitle={space.unlimited ? `${bytes(space.usedBytes)} used · no limit` : `${bytes(space.usedBytes)} of ${bytes(space.limitBytes)} used${space.current ? ` · ${space.current.label} plan` : ''}`}
+              onPress={() => setPage('storage')} />
+          ) : null}
           {plan ? <Item icon={CreditCard} title="Billing" subtitle="Plans and who is paid until when" onPress={onOpenBilling} /> : null}
           <Item icon={LifeBuoy} title="Help & support" subtitle="Ask us anything, see your requests" onPress={onOpenHelp} last />
         </View>

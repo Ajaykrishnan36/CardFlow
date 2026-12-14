@@ -167,6 +167,10 @@ func (h *Handler) HandlePortalUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	reqID := strings.TrimSpace(r.FormValue("requirementId"))
 	ctx := r.Context()
+	if h.roomFor(ctx, ws, int64(len(data)), 0) != nil {
+		shared.WriteError(w, r, shared.NewError(http.StatusInsufficientStorage, "storage_full", "Your lawyer's office can't take more files right now. Please call them or try again later."))
+		return
+	}
 	err = h.store.WithTx(ctx, func(tx pgx.Tx) error {
 		m, _, err := h.getRow(ctx, tx, ws, specFor("legal_matters"), mid, nil)
 		if err != nil {
