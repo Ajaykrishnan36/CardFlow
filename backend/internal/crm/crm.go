@@ -5,6 +5,7 @@ package crm
 
 import (
 	"cardflow-backend/internal/crm/billing"
+	"cardflow-backend/internal/crm/transfer"
 	"context"
 	"log/slog"
 	"net/http"
@@ -290,6 +291,13 @@ func (m *Module) Mount(r chi.Router) {
 		})
 		m.records.Routes(r)
 		m.records.PublicRoutes(r)
+		if m.store != nil {
+			// One-time database move (D-200): only while CRM_TRANSFER_TOKEN is set.
+			(&transfer.Importer{Pool: m.store.Pool, Key: m.cfg.EncryptionKey, OwnerEmail: m.cfg.OwnerEmail, AfterApply: func() {
+				slog.Warn("crm transfer: restarting so the new data is loaded fresh")
+				os.Exit(0)
+			}}).Routes(r)
+		}
 		m.platform.PublicTenantRoutes(r)
 		m.platform.RegisterRoutes(r)
 		r.Get("/oauth/{provider}/callback", m.oauthCallback)

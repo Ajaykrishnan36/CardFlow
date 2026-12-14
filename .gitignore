@@ -52,3 +52,7 @@ backend/data/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# database move bundles (D-200) — never commit
+*.bundle.bin
+bundle.bin
