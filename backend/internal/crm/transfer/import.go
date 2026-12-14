@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -291,6 +292,13 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) (dropped []string, err
 			} else {
 				dropped = append(dropped, t.Schema+"."+t.Name+"."+c)
 			}
+		}
+		// The app keeps a business's position either as latitude/longitude or (with PostGIS)
+		// as one geography "location" column; build it when only this side has it.
+		if typ, ok := have["location"]; ok && strings.HasPrefix(typ, "geography") && !slices.Contains(t.Columns, "location") &&
+			slices.Contains(t.Columns, "latitude") && slices.Contains(t.Columns, "longitude") {
+			common = append(common, "location")
+			casts = append(casts, "ST_SetSRID(ST_MakePoint(COALESCE(longitude::float8, 76.9558), COALESCE(latitude::float8, 11.0168)), 4326)::geography")
 		}
 		if len(common) == len(cols) {
 			tag, err := tx.Conn().PgConn().CopyFrom(ctx, bytes.NewReader(t.Data), fmt.Sprintf("COPY %s (%s) FROM STDIN", t.Qualified(), strings.Join(cols, ", ")))
