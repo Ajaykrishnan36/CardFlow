@@ -193,11 +193,12 @@ func (im *Importer) check(ctx context.Context, b *Bundle) ([]string, error) {
 	for t := range inBundle {
 		problems = append(problems, "table missing here: "+t)
 	}
-	// Tables outside the move that point at tables in it would stop the wipe.
+	// Tables in other schemas that point at tables in the move would stop the wipe. (Extra
+	// tables in crm/public are emptied with the rest; check refuses them unless empty.)
 	frows, err := im.Pool.Query(ctx, `SELECT c.conrelid::regclass::text, c.confrelid::regclass::text, c.conname FROM pg_constraint c
 		JOIN pg_class s ON s.oid = c.conrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
 		JOIN pg_class d ON d.oid = c.confrelid JOIN pg_namespace dn ON dn.oid = d.relnamespace
-		WHERE c.contype = 'f' AND dn.nspname IN ('crm', 'public') AND (sn.nspname || '.' || s.relname) <> ALL($1)`, bundleNames(b))
+		WHERE c.contype = 'f' AND dn.nspname IN ('crm', 'public') AND sn.nspname NOT IN ('crm', 'public')`)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +243,23 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 	for i, t := range b.Tables {
 		names[i] = t.Qualified()
 	}
+	// Tables here that the source doesn't have (older, empty ones — check made sure) are
+	// emptied too, since some point at tables in the move.
+	xrows, err := tx.Query(ctx, `SELECT format('%I.%I', schemaname, tablename) FROM pg_tables t WHERE schemaname IN ('crm', 'public')
+		AND (schemaname || '.' || tablename) <> ALL($1) AND NOT (schemaname || '.' || tablename) = ANY($2)
+		AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = format('%I.%I', t.schemaname, t.tablename)::regclass AND d.deptype = 'e')`, bundleNames(b), excludedNames())
+	if err != nil {
+		return err
+	}
+	for xrows.Next() {
+		var n string
+		if err := xrows.Scan(&n); err != nil {
+			xrows.Close()
+			return err
+		}
+		names = append(names, n)
+	}
+	xrows.Close()
 	if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(names, ", ")); err != nil {
 		return fmt.Errorf("truncate: %w", err)
 	}
@@ -314,6 +332,14 @@ func bundleNames(b *Bundle) []string {
 	out := make([]string, len(b.Tables))
 	for i, t := range b.Tables {
 		out[i] = t.Schema + "." + t.Name
+	}
+	return out
+}
+
+func excludedNames() []string {
+	out := []string{}
+	for t := range Excluded {
+		out = append(out, t)
 	}
 	return out
 }
