@@ -170,7 +170,7 @@ func (im *Importer) check(ctx context.Context, b *Bundle) ([]string, error) {
 	for _, t := range b.Tables {
 		inBundle[t.Schema+"."+t.Name] = true
 	}
-	trows, err := im.Pool.Query(ctx, `SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname IN ('crm', 'public')`)
+	trows, err := im.Pool.Query(ctx, `SELECT schemaname || '.' || tablename FROM pg_tables t WHERE schemaname IN ('crm', 'public') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = format('%I.%I', t.schemaname, t.tablename)::regclass AND d.deptype = 'e')`)
 	if err != nil {
 		return nil, err
 	}
