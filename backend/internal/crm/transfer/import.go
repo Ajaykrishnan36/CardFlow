@@ -128,7 +128,8 @@ func (im *Importer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	if err := im.apply(ctx, b); err != nil {
+	dropped, err := im.apply(ctx, b)
+	if err != nil {
 		slog.Error("crm transfer: import failed — nothing was changed", "error", err)
 		msg := err.Error()
 		var pe *pgconn.PgError
@@ -141,6 +142,7 @@ func (im *Importer) handle(w http.ResponseWriter, r *http.Request) {
 	after, _ := summarize(ctx, im.Pool)
 	slog.Warn("crm transfer: all data replaced from bundle", "source", b.Source, "seconds", time.Since(start).Seconds(), "businesses", len(after.Businesses))
 	out["after"] = after
+	out["columnsLeftOut"] = dropped
 	out["seconds"] = time.Since(start).Seconds()
 	shared.WriteJSON(w, http.StatusOK, out)
 	if im.AfterApply != nil {
@@ -219,12 +221,12 @@ func (im *Importer) check(ctx context.Context, b *Bundle) ([]string, error) {
 
 // apply replaces every row in one transaction: if anything fails, nothing changes. The
 // platform owner keeps this server's password.
-func (im *Importer) apply(ctx context.Context, b *Bundle) error {
+func (im *Importer) apply(ctx context.Context, b *Bundle) (dropped []string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
 	defer cancel()
 	tx, err := im.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
 
@@ -235,7 +237,7 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 			WHERE vi.kind = 'email' AND vi.value_normalized = lower($1) LIMIT 1`, im.OwnerEmail).Scan(&ownerHash)
 		haveOwner = err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
+			return nil, err
 		}
 	}
 
@@ -249,42 +251,78 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 		AND (schemaname || '.' || tablename) <> ALL($1) AND NOT (schemaname || '.' || tablename) = ANY($2)
 		AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = format('%I.%I', t.schemaname, t.tablename)::regclass AND d.deptype = 'e')`, bundleNames(b), excludedNames())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for xrows.Next() {
 		var n string
 		if err := xrows.Scan(&n); err != nil {
 			xrows.Close()
-			return err
+			return nil, err
 		}
 		names = append(names, n)
 	}
 	xrows.Close()
 	if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(names, ", ")); err != nil {
-		return fmt.Errorf("truncate: %w", err)
+		return nil, fmt.Errorf("truncate: %w", err)
 	}
 	// The CRM's own rule triggers (links between records, stamps) would judge rows before
 	// the rows they point at are loaded; the data was valid where it came from. They are
 	// off only inside this transaction and back on before it commits.
 	for _, n := range names {
 		if _, err := tx.Exec(ctx, "ALTER TABLE "+n+" DISABLE TRIGGER USER"); err != nil {
-			return fmt.Errorf("pause rules on %s: %w", n, err)
+			return nil, fmt.Errorf("pause rules on %s: %w", n, err)
 		}
 	}
 	for _, t := range b.Tables {
 		if t.Rows == 0 {
 			continue
 		}
+		have, err := targetColumns(ctx, tx, t.Schema, t.Name)
+		if err != nil {
+			return nil, err
+		}
 		cols := make([]string, len(t.Columns))
+		var common, casts []string
 		for i, c := range t.Columns {
 			cols[i] = pgx.Identifier{c}.Sanitize()
+			if typ, ok := have[c]; ok {
+				common = append(common, cols[i])
+				casts = append(casts, cols[i]+"::"+typ)
+			} else {
+				dropped = append(dropped, t.Schema+"."+t.Name+"."+c)
+			}
 		}
-		tag, err := tx.Conn().PgConn().CopyFrom(ctx, bytes.NewReader(t.Data), fmt.Sprintf("COPY %s (%s) FROM STDIN", t.Qualified(), strings.Join(cols, ", ")))
+		if len(common) == len(cols) {
+			tag, err := tx.Conn().PgConn().CopyFrom(ctx, bytes.NewReader(t.Data), fmt.Sprintf("COPY %s (%s) FROM STDIN", t.Qualified(), strings.Join(cols, ", ")))
+			if err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", t.Schema, t.Name, err)
+			}
+			if tag.RowsAffected() != t.Rows {
+				return nil, fmt.Errorf("%s.%s: loaded %d of %d rows", t.Schema, t.Name, tag.RowsAffected(), t.Rows)
+			}
+			continue
+		}
+		// This server's table lacks some of the source's columns (an older layout of the
+		// app's own tables): load the rows as text, then keep the columns both have.
+		textCols := make([]string, len(cols))
+		for i, c := range cols {
+			textCols[i] = c + " text"
+		}
+		if _, err := tx.Exec(ctx, "CREATE TEMP TABLE _transfer_rows ("+strings.Join(textCols, ", ")+") ON COMMIT DROP"); err != nil {
+			return nil, fmt.Errorf("%s.%s staging: %w", t.Schema, t.Name, err)
+		}
+		if _, err := tx.Conn().PgConn().CopyFrom(ctx, bytes.NewReader(t.Data), "COPY _transfer_rows FROM STDIN"); err != nil {
+			return nil, fmt.Errorf("%s.%s staging: %w", t.Schema, t.Name, err)
+		}
+		tag, err := tx.Exec(ctx, fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM _transfer_rows", t.Qualified(), strings.Join(common, ", "), strings.Join(casts, ", ")))
 		if err != nil {
-			return fmt.Errorf("%s.%s: %w", t.Schema, t.Name, err)
+			return nil, fmt.Errorf("%s.%s: %w", t.Schema, t.Name, err)
 		}
 		if tag.RowsAffected() != t.Rows {
-			return fmt.Errorf("%s.%s: loaded %d of %d rows", t.Schema, t.Name, tag.RowsAffected(), t.Rows)
+			return nil, fmt.Errorf("%s.%s: loaded %d of %d rows", t.Schema, t.Name, tag.RowsAffected(), t.Rows)
+		}
+		if _, err := tx.Exec(ctx, "DROP TABLE _transfer_rows"); err != nil {
+			return nil, err
 		}
 	}
 	for _, f := range b.Fixups {
@@ -295,20 +333,20 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 			pgx.Identifier{f.Schema, f.Table}.Sanitize(), pgx.Identifier{f.Column}.Sanitize(), f.Type)
 		tag, err := tx.Exec(ctx, q, f.IDs, f.Values)
 		if err != nil {
-			return fmt.Errorf("%s.%s.%s: %w", f.Schema, f.Table, f.Column, err)
+			return nil, fmt.Errorf("%s.%s.%s: %w", f.Schema, f.Table, f.Column, err)
 		}
 		if int(tag.RowsAffected()) != len(f.IDs) {
-			return fmt.Errorf("%s.%s.%s: filled %d of %d", f.Schema, f.Table, f.Column, tag.RowsAffected(), len(f.IDs))
+			return nil, fmt.Errorf("%s.%s.%s: filled %d of %d", f.Schema, f.Table, f.Column, tag.RowsAffected(), len(f.IDs))
 		}
 	}
 	for _, s := range b.Sequences {
 		if _, err := tx.Exec(ctx, `SELECT setval($1::regclass, $2, $3)`, pgx.Identifier{s.Schema, s.Name}.Sanitize(), max(s.Value, 1), s.Called); err != nil {
-			return fmt.Errorf("sequence %s.%s: %w", s.Schema, s.Name, err)
+			return nil, fmt.Errorf("sequence %s.%s: %w", s.Schema, s.Name, err)
 		}
 	}
 	for _, n := range names {
 		if _, err := tx.Exec(ctx, "ALTER TABLE "+n+" ENABLE TRIGGER USER"); err != nil {
-			return fmt.Errorf("resume rules on %s: %w", n, err)
+			return nil, fmt.Errorf("resume rules on %s: %w", n, err)
 		}
 	}
 	if haveOwner {
@@ -319,13 +357,13 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 			ON CONFLICT (identity_id) DO UPDATE SET hash = EXCLUDED.hash, must_change = false, failed_attempts = 0, locked_until = NULL, updated_at = now()`,
 			im.OwnerEmail, ownerHash)
 		if err != nil {
-			return fmt.Errorf("owner password: %w", err)
+			return nil, fmt.Errorf("owner password: %w", err)
 		}
 		if tag.RowsAffected() != 1 {
-			return fmt.Errorf("the bundle has no platform owner with %s, so the owner couldn't keep this server's password", im.OwnerEmail)
+			return nil, fmt.Errorf("the bundle has no platform owner with %s, so the owner couldn't keep this server's password", im.OwnerEmail)
 		}
 	}
-	return tx.Commit(ctx)
+	return dropped, tx.Commit(ctx)
 }
 
 func bundleNames(b *Bundle) []string {
@@ -342,4 +380,23 @@ func excludedNames() []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// targetColumns maps this server's columns of a table to their types.
+func targetColumns(ctx context.Context, tx pgx.Tx, schema, table string) (map[string]string, error) {
+	rows, err := tx.Query(ctx, `SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
+		WHERE a.attrelid = format('%I.%I', $1::text, $2::text)::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var n, t string
+		if err := rows.Scan(&n, &t); err != nil {
+			return nil, err
+		}
+		out[n] = t
+	}
+	return out, rows.Err()
 }
