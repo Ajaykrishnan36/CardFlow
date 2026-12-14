@@ -11,6 +11,7 @@ import { EnterprisePanels } from './EnterprisePanels';
 import { MOBILE_V2 } from '../../navigation/flags';
 import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock } from './ProductViews';
 import { WA_CHAT_OBJECTS, WhatsAppChoice } from './WhatsAppChatScreen';
+import { RecordFilesPanel } from './RecordFilesPanel';
 
 const RELATED_OBJECTS = new Set(['leads', 'contacts', 'accounts']);
 const LINK_FIELD = { leads: 'leadId', contacts: 'contactId', accounts: 'accountId', opportunities: 'opportunityId', cases: 'caseId' };
@@ -386,6 +387,10 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
             </Panel>
           </View>
         ))}
+
+        {!product || ptab === 'overview' ? (
+          <RecordFilesPanel object={object} id={record.id} canEdit={canEdit} skipPhotoField={product ? 'photos' : undefined} />
+        ) : null}
 
         <SectionTitle>Notes & activity</SectionTitle>
         {canEdit ? (

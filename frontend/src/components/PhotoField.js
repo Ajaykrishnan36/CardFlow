@@ -1,10 +1,11 @@
 import React, { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView } from 'react-native';
-import { Camera, Images, X } from 'lucide-react';
+import { Camera, Images, RefreshCw, Star, X } from 'lucide-react';
 import { colors, radii } from '../theme';
 import { useCrm } from '../context/CrmContext';
 import { crmApi, errorText } from '../services/crmApi';
 import { AuthImage } from './AuthImage';
+import { coverOrder } from '../services/liveLinks';
 
 export const MAX_PHOTOS = 8;
 
@@ -71,7 +72,7 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
   const load = useCallback(() => {
     if (!recordId) return;
     crmApi.files(activeCode, object, recordId)
-      .then((list) => setSaved(list.filter((f) => (f.field || '') === field && /^image\//.test(f.contentType || ''))))
+      .then((list) => setSaved(coverOrder(list.filter((f) => (f.field || '') === field && /^image\//.test(f.contentType || '')))))
       .catch(() => setSaved([]));
   }, [activeCode, object, recordId, field]);
   useEffect(() => { load(); }, [load]);
@@ -108,6 +109,35 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
       setError(errorText(e));
     }
   };
+  // Make a photo the cover (shown first in lists, quotes and WhatsApp shares).
+  const makeCover = async (fileId) => {
+    setError('');
+    try {
+      await crmApi.setCover(activeCode, fileId);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  // Replace one photo with a new one in the same place; the old one is erased.
+  const swapTarget = useRef(null);
+  const swapInput = useRef(null);
+  const swap = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = swapTarget.current;
+    swapTarget.current = null;
+    if (!file || !target) return;
+    setError('');
+    setBusy(1);
+    try {
+      await crmApi.replaceFile(activeCode, target, await shrink(file));
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(0);
+    load();
+  };
   const { inputs, openCamera, openGallery } = usePickers(add);
   // One preview address per picked photo, kept while it is shown and released after.
   const urls = useRef(new Map());
@@ -120,14 +150,26 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
   return (
     <View>
       {inputs}
+      {createElement('input', { ref: swapInput, type: 'file', accept: 'image/*', onChange: swap, style: { display: 'none' } })}
       <View style={styles.box}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
           {(saved || []).map((f, i) => (
             <View key={f.id} style={styles.thumbWrap}>
               <AuthImage fileId={f.id} style={styles.thumb} />
-              {i === 0 ? <Text style={styles.cover}>Cover</Text> : null}
+              {i === 0 ? <Text style={styles.cover}>Cover</Text> : (
+                <TouchableOpacity style={styles.star} onPress={() => makeCover(f.id)} accessibilityLabel="Make this the cover photo">
+                  <Star size={12} color="#FFFFFF" />
+                </TouchableOpacity>
+              )}
               <TouchableOpacity style={styles.remove} onPress={() => remove(f.id)} accessibilityLabel="Remove photo">
                 <X size={12} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.swap}
+                onPress={() => { swapTarget.current = f.id; swapInput.current?.click(); }}
+                accessibilityLabel="Replace photo"
+              >
+                <RefreshCw size={12} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           ))}
@@ -155,7 +197,7 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
           ) : null}
         </ScrollView>
       </View>
-      <Text style={styles.hint}>{error || `Up to ${MAX_PHOTOS} ${label.toLowerCase()} · the first one shows in lists and quotes`}</Text>
+      <Text style={styles.hint}>{error || `Up to ${MAX_PHOTOS} ${label.toLowerCase()} · the cover shows in lists and quotes · ★ to make cover, ↻ to replace`}</Text>
     </View>
   );
 }
@@ -166,6 +208,8 @@ const styles = StyleSheet.create({
   thumbWrap: { position: 'relative' },
   thumb: { width: 96, height: 96, borderRadius: 12, overflow: 'hidden' },
   cover: { position: 'absolute', left: 6, top: 6, backgroundColor: colors.primary, color: '#FFFFFF', fontSize: 10, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
+  star: { position: 'absolute', left: 5, top: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
+  swap: { position: 'absolute', right: 5, bottom: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
   remove: { position: 'absolute', right: 5, top: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
   pick: { backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', gap: 6 },
   pickText: { fontSize: 12, fontWeight: '700', color: colors.primary },

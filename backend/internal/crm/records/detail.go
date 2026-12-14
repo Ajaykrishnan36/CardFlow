@@ -328,6 +328,7 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := h.detail(r.Context(), scopeFrom(r.Context()), actor(r), spec, id)
 	if err == nil {
+		h.linkRow(d.Record)
 		meta := identity.Meta(r)
 		h.logSensitiveView(r.Context(), scopeFrom(r.Context()).WS, spec.Key, id, actor(r), meta.IP, meta.RequestID)
 	}

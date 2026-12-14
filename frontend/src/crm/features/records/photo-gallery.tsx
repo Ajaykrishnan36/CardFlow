@@ -29,8 +29,9 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
   const [current, setCurrent] = useState(0);
   // The photo field's images first, then pictures added to the record before it had one —
   // the same order the phone uses for the cover.
-  const images = (q.data ?? []).filter((f) => f.contentType.startsWith('image/') && f.contentType !== 'image/svg+xml' && (!f.field || f.field === field));
-  const photos = [...images.filter((f) => f.field === field), ...images.filter((f) => !f.field)];
+  const images = [...(q.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).filter((f) => f.contentType.startsWith('image/') && f.contentType !== 'image/svg+xml' && (!f.field || f.field === field));
+  // The chosen cover (D-197) leads; then the photo field's images, then the rest.
+  const photos = [...images.filter((f) => f.isCover), ...images.filter((f) => !f.isCover && f.field === field), ...images.filter((f) => !f.isCover && !f.field)];
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: recordKeys.detail(scope.prefix, object, id) });
@@ -39,6 +40,15 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
     mutationFn: (f: File) => scope.api.uploadFile(object, id, f, field),
     onSuccess: refresh,
     onError: (e) => toast.error(isApiError(e) ? e.message : 'The photo didn’t upload.')
+  });
+  const makeCover = useMutation({
+    mutationFn: (fid: string) => scope.api.updateFile(fid, { cover: true }),
+    onSuccess: () => {
+      setCurrent(0);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ['covers'] });
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : 'The cover didn’t change.')
   });
   const remove = useMutation({
     mutationFn: (fid: string) => scope.api.deleteFile(fid),
@@ -62,7 +72,9 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-lg bg-muted sm:w-[360px]">
           {shown ? (
-            <img src={scope.api.fileUrl(shown.id, true)} alt="" className="size-full object-cover" />
+            <a href={shown.previewUrl || scope.api.fileUrl(shown.id, true)} target="_blank" rel="noreferrer" className="size-full" title="Open full size">
+              <img src={shown.previewUrl || scope.api.fileUrl(shown.id, true)} alt="" className="size-full object-cover" />
+            </a>
           ) : (
             <>
               <img src={productArt({ name, category })} alt="" className="size-full object-cover" />
@@ -84,9 +96,19 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
                 className={cn('block size-20 overflow-hidden rounded-lg border-2', i === current ? 'border-primary' : 'border-transparent hover:border-border')}
                 aria-label={`Show photo ${i + 1}`}
               >
-                <img src={scope.api.fileUrl(p.id, true)} alt="" className="size-full object-cover" />
+                <img src={p.thumbUrl || p.previewUrl || scope.api.fileUrl(p.id, true)} alt="" loading="lazy" className="size-full object-cover" />
               </button>
               {i === 0 ? <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">Cover</span> : null}
+              {canWrite && i !== 0 ? (
+                <button
+                  type="button"
+                  onClick={() => makeCover.mutate(p.id)}
+                  className="absolute bottom-1 left-1 hidden rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white group-hover:block"
+                  aria-label={`Make photo ${i + 1} the cover`}
+                >
+                  Set cover
+                </button>
+              ) : null}
               {canWrite ? (
                 <button
                   type="button"

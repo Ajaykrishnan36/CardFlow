@@ -5,6 +5,7 @@ import { colors, spacing, radii } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi } from '../../services/crmApi';
 import { AuthImage } from '../../components/AuthImage';
+import { coverOrder } from '../../services/liveLinks';
 import { money, StatusPill, guessTone, humanize } from './ui';
 
 // Products with photos on the phone (D-193): a photo grid for product lists and a product page
@@ -78,7 +79,7 @@ export function ProductTop({ object, record, tab, onTab, onCreateRelated }) {
   useEffect(() => {
     let live = true;
     crmApi.files(activeCode, object, record.id)
-      .then((list) => live && setPhotos(list.filter((f) => /^image\//.test(f.contentType || ''))))
+      .then((list) => live && setPhotos(coverOrder(list.filter((f) => /^image\//.test(f.contentType || '')))))
       .catch(() => live && setPhotos([]));
     return () => { live = false; };
   }, [activeCode, object, record.id]);
@@ -91,7 +92,7 @@ export function ProductTop({ object, record, tab, onTab, onCreateRelated }) {
         {photos.length ? (
           <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={32}
             onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}>
-            {photos.map((p) => <AuthImage key={p.id} fileId={p.id} style={{ width, height: 220 }} resizeMode="cover" />)}
+            {photos.map((p) => <AuthImage key={p.id} fileId={p.id} size="preview" style={{ width, height: 220 }} resizeMode="cover" />)}
           </ScrollView>
         ) : <AuthImage fileId="" style={{ width, height: 220 }} art={{ name: record.title, category: record.values?.category }} />}
         {photos.length ? <Text style={styles.counter}>{Math.min(index + 1, photos.length)} / {photos.length} photos</Text> : null}

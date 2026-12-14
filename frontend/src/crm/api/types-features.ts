@@ -126,6 +126,14 @@ export interface FileInfo {
   docType?: string;
   verifiedBy?: string;
   verifiedAt?: string;
+  /** Live links (D-197): signed, open without signing in; they last an hour or two. */
+  kind?: 'image' | 'pdf' | 'video' | 'audio' | 'document' | 'spreadsheet' | 'other';
+  category?: string;
+  isCover?: boolean;
+  previewUrl?: string;
+  downloadUrl?: string;
+  thumbUrl?: string;
+  linksExpireAt?: string;
 }
 
 export interface Favorite {

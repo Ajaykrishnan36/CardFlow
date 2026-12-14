@@ -2,6 +2,7 @@
 // share one session (the browser's sign-in cookie, or the native shell's token) and one
 // error shape. Errors are thrown — screens show the server's message, never a fake success.
 import { api, ApiError, API_BASE, IS_NATIVE, sessionToken } from '@crm/api/client';
+import { forgetFile, rememberCovers, rememberFile } from './liveLinks';
 
 export const CrmError = ApiError;
 
@@ -93,16 +94,21 @@ export const crmApi = {
   setTarget: (code, body) => crm(`${w(code)}/mobile/targets`, { method: 'PUT', body }),
   priceEntries: (code, itemId) => crm(`${w(code)}/price-book-entries${qs({ itemId })}`).then((r) => r.data || []),
   savePriceEntry: (code, body) => crm(`${w(code)}/price-book-entries`, { method: 'POST', body }),
-  files: (code, object, id) => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`).then((r) => r.data || []),
-  /** The first photo of each record, for photo grids: { [recordId]: fileId }. */
-  covers: (code, object, ids) => crm(`${w(code)}/mobile/covers${qs({ object, ids: ids.join(',') })}`).then((r) => r.data || {}),
+  files: (code, object, id) => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`).then((r) => (r.data || []).map(rememberFile)),
+  /** The cover photo of each record, for photo grids: { [recordId]: fileId } (its live thumbnail is remembered). */
+  covers: (code, object, ids) => crm(`${w(code)}/mobile/covers${qs({ object, ids: ids.join(',') })}`).then(rememberCovers),
   fileUrl: (code, fileId, inline = true) => `${API_BASE}${w(code)}/files/${encodeURIComponent(fileId)}${inline ? '?inline=1' : ''}`,
-  deleteFile: (code, fileId) => crm(`${w(code)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }),
-  uploadFile: (code, object, id, file, field) => upload(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`, file, field)
+  deleteFile: (code, fileId) => crm(`${w(code)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }).then((r) => { forgetFile(fileId); return r; }),
+  uploadFile: (code, object, id, file, field) => upload(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`, file, field).then(rememberFile),
+  /** A new version of a file in the same place; the old one and its links are erased. */
+  replaceFile: (code, fileId, file) => upload(`${w(code)}/files/${encodeURIComponent(fileId)}`, file, undefined, 'PUT').then((f) => { forgetFile(fileId); return rememberFile(f); }),
+  setCover: (code, fileId) => crm(`${w(code)}/files/${encodeURIComponent(fileId)}`, { method: 'PATCH', body: { cover: true } }),
+  /** A link to send a customer (1–30 days). */
+  shareFile: (code, fileId, days = 7, mode = 'preview') => crm(`${w(code)}/files/${encodeURIComponent(fileId)}/share`, { method: 'POST', body: { days, mode } })
 };
 
 /** A multipart upload with the session of this device (cookie + CSRF, or the app's token). */
-async function upload(path, file, field) {
+async function upload(path, file, field, method = 'POST') {
   const fd = new FormData();
   fd.append('file', file);
   if (field) fd.append('field', field);
@@ -117,7 +123,7 @@ async function upload(path, file, field) {
   }
   let res;
   try {
-    res = await fetch(API_BASE + path, { method: 'POST', body: fd, headers, credentials: IS_NATIVE ? 'omit' : 'same-origin' });
+    res = await fetch(API_BASE + path, { method, body: fd, headers, credentials: IS_NATIVE ? 'omit' : 'same-origin' });
   } catch (e) {
     throw new ApiError(0, 'network_error', 'No connection. Check your internet and try again.');
   }

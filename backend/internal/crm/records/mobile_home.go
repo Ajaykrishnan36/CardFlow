@@ -810,10 +810,13 @@ func (h *Handler) handleCovers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]string{}
+	// thumbs/previews: the cover's live links (D-197), so a list can show it without signing in.
+	thumbs, previews := map[string]string{}, map[string]string{}
+	exp := linkExpiry(time.Now())
 	if len(ids) > 0 {
 		rows, err := h.store.Pool.Query(r.Context(), `SELECT DISTINCT ON (f.record_id) f.record_id::text, f.id::text FROM crm.files f
 			WHERE f.workspace_id = $1 AND f.object_key = $2 AND f.record_id = ANY($3) AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'
-			ORDER BY f.record_id, (COALESCE(f.field_key, '') = 'photos') DESC, f.created_at`, sc.WS, object, ids)
+			ORDER BY f.record_id, f.is_cover DESC, (COALESCE(f.field_key, '') = 'photos') DESC, f.created_at`, sc.WS, object, ids)
 		if err != nil {
 			shared.WriteError(w, r, err)
 			return
@@ -822,11 +825,13 @@ func (h *Handler) handleCovers(w http.ResponseWriter, r *http.Request) {
 			var rec, file string
 			if rows.Scan(&rec, &file) == nil {
 				out[rec] = file
+				thumbs[rec] = h.fileURL(file, linkModeThumb, exp)
+				previews[rec] = h.fileURL(file, linkModePreview, exp)
 			}
 		}
 		rows.Close()
 	}
-	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": out})
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": out, "thumbs": thumbs, "previews": previews})
 }
 
 // coverImage: a record's cover photo — the first image of its photo field, else its first
@@ -836,7 +841,7 @@ func (h *Handler) coverImage(ctx context.Context, ws uuid.UUID, object string, r
 	var key, mime, name string
 	err := h.store.Pool.QueryRow(ctx, `SELECT COALESCE(data, ''::bytea), COALESCE(storage_key, ''), content_type, name FROM crm.files
 		WHERE workspace_id = $1 AND object_key = $2 AND record_id = $3 AND deleted_at IS NULL AND content_type IN ('image/jpeg', 'image/png')
-		ORDER BY (COALESCE(field_key, '') = 'photos') DESC, created_at LIMIT 1`, ws, object, record).Scan(&data, &key, &mime, &name)
+		ORDER BY is_cover DESC, (COALESCE(field_key, '') = 'photos') DESC, created_at LIMIT 1`, ws, object, record).Scan(&data, &key, &mime, &name)
 	if err != nil {
 		return nil, "", "", false
 	}

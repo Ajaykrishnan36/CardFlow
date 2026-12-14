@@ -466,8 +466,14 @@ export function recordsApiFor(prefix: string) {
     api<{ ok: boolean }>(`${prefix}/crm/${object}/${enc(id)}/notes`, { method: 'POST', body }),
   deleteTimelineItem: (itemId: string) => api<void>(`${prefix}/timeline/${enc(itemId)}`, { method: 'DELETE' }),
   files: (object: ObjectKey, id: string) => api<{ data: FileInfo[] }>(`${prefix}/crm/${object}/${enc(id)}/files`).then((r) => r.data),
-  uploadFile: (object: ObjectKey, id: string, file: File, field?: string, docType?: string) => uploadForm<FileInfo>(`${prefix}/crm/${object}/${enc(id)}/files`, file, field, docType),
-  updateFile: (fileId: string, body: { docType?: string; verified?: boolean }) => api<void>(`${prefix}/files/${enc(fileId)}`, { method: 'PATCH', body }),
+  uploadFile: (object: ObjectKey, id: string, file: File, field?: string, docType?: string, extra?: { category?: string; cover?: boolean }) =>
+    uploadForm<FileInfo>(`${prefix}/crm/${object}/${enc(id)}/files`, file, field, docType, 'POST', extra),
+  updateFile: (fileId: string, body: { docType?: string; verified?: boolean; category?: string; cover?: boolean }) => api<void>(`${prefix}/files/${enc(fileId)}`, { method: 'PATCH', body }),
+  /** A new version in the same place; the old file and its links are erased (D-197). */
+  replaceFile: (fileId: string, file: File) => uploadForm<FileInfo>(`${prefix}/files/${enc(fileId)}`, file, undefined, undefined, 'PUT'),
+  /** A link to send a customer, valid for `days` (1–30). */
+  shareFile: (fileId: string, body: { days?: number; mode?: 'preview' | 'download' } = {}) =>
+    api<{ url: string; mode: string; expiresAt: string }>(`${prefix}/files/${enc(fileId)}/share`, { method: 'POST', body }),
   fileUrl: (fileId: string, inline = false) => `${API_BASE}${prefix}/files/${enc(fileId)}${inline ? '?inline=1' : ''}`,
   deleteFile: (fileId: string) => api<void>(`${prefix}/files/${enc(fileId)}`, { method: 'DELETE' }),
   sendEmail: (object: ObjectKey, id: string, body: { to: string[]; cc?: string[]; subject?: string; body?: string; html?: string; mailboxId?: string; replyTo?: string }) =>
@@ -502,13 +508,15 @@ export interface BulkQuery {
 }
 
 /** multipart upload with the CSRF header (fetch; the JSON client can't send files). */
-async function uploadForm<T>(path: string, file: File, field?: string, docType?: string): Promise<T> {
+async function uploadForm<T>(path: string, file: File, field?: string, docType?: string, method: 'POST' | 'PUT' = 'POST', extra?: { category?: string; cover?: boolean }): Promise<T> {
   const fd = new FormData();
   fd.append('file', file);
   if (field) fd.append('field', field);
   if (docType) fd.append('docType', docType);
+  if (extra?.category) fd.append('category', extra.category);
+  if (extra?.cover) fd.append('cover', 'true');
   const token = document.cookie.split('; ').find((c) => c.startsWith('crm_csrf='))?.split('=')[1] ?? '';
-  const res = await fetch(API_BASE + path, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': decodeURIComponent(token), Accept: 'application/json' } });
+  const res = await fetch(API_BASE + path, { method, body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': decodeURIComponent(token), Accept: 'application/json' } });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.code ?? `http_${res.status}`, data?.message ?? 'Upload failed.', data?.fieldErrors ?? {}, data?.requestId);
   return data as T;

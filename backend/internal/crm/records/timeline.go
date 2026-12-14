@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -414,6 +413,14 @@ type FileInfo struct {
 	DocType    string     `json:"docType,omitempty"`
 	VerifiedBy string     `json:"verifiedBy,omitempty"`
 	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
+	// Live links (D-197): signed, no sign-in needed; see file_links.go.
+	Kind          string     `json:"kind,omitempty"`
+	Category      string     `json:"category,omitempty"`
+	IsCover       bool       `json:"isCover,omitempty"`
+	PreviewURL    string     `json:"previewUrl,omitempty"`
+	DownloadURL   string     `json:"downloadUrl,omitempty"`
+	ThumbURL      string     `json:"thumbUrl,omitempty"`
+	LinksExpireAt *time.Time `json:"linksExpireAt,omitempty"`
 }
 
 // docTypes are the kinds of customer document a file can be.
@@ -428,43 +435,18 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit := h.fileLimit()
-	r.Body = http.MaxBytesReader(w, r.Body, int64(limit)+(1<<20))
-	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("Files can be at most %d MB.", limit>>20)))
-		return
-	}
-	file, hdr, err := r.FormFile("file")
+	up, err := h.readUpload(w, r)
 	if err != nil {
-		shared.WriteError(w, r, shared.Validation(map[string]string{"file": "Choose a file."}))
+		shared.WriteError(w, r, err)
 		return
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil || len(data) == 0 {
-		shared.WriteError(w, r, shared.Validation(map[string]string{"file": "That file couldn't be read."}))
+	data, name, ct := up.data, up.name, up.ct
+	category, err := cleanCategory(r.FormValue("category"))
+	if err != nil {
+		shared.WriteError(w, r, err)
 		return
 	}
-	if len(data) > limit {
-		shared.WriteError(w, r, shared.NewError(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("Files can be at most %d MB.", limit>>20)))
-		return
-	}
-	ct := http.DetectContentType(data)
-	if declared := hdr.Header.Get("Content-Type"); declared != "" && ct == "application/octet-stream" {
-		ct = declared // e.g. .docx / .xlsx, which sniff as zip or octet-stream
-	}
-	name := strings.TrimSpace(hdr.Filename)
-	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
-		name = name[i+1:]
-	}
-	if name == "" || len(name) > 200 {
-		name = "file"
-	}
-	lower := strings.ToLower(name)
-	if blockedFileTypes[ct] || strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".bat") || strings.HasSuffix(lower, ".sh") {
-		shared.WriteError(w, r, shared.Validation(map[string]string{"file": "Programs can't be attached."}))
-		return
-	}
+	cover := r.FormValue("cover") == "true" || r.FormValue("cover") == "1"
 	field := strings.TrimSpace(r.FormValue("field"))
 	docType := strings.TrimSpace(r.FormValue("docType"))
 	if _, ok := docTypes[docType]; docType != "" && !ok {
@@ -494,9 +476,17 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(r.Context(), `INSERT INTO crm.files (workspace_id, object_key, record_id, field_key, name, content_type, size_bytes, data, created_by, doc_type, storage_key)
-			VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, '')) RETURNING id`, ws, spec.Key, id, field, name, ct, len(data), inline, a.ID, docType, key).Scan(&fid); err != nil {
+		if category == "" {
+			category = defaultCategory(spec.Key, field, ct, docType)
+		}
+		if err := tx.QueryRow(r.Context(), `INSERT INTO crm.files (workspace_id, object_key, record_id, field_key, name, content_type, size_bytes, data, created_by, doc_type, storage_key, category, thumb)
+			VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), $13) RETURNING id`, ws, spec.Key, id, field, name, ct, len(data), inline, a.ID, docType, key, category, makeThumb(data, ct)).Scan(&fid); err != nil {
 			return err
+		}
+		if cover && strings.HasPrefix(ct, "image/") {
+			if err := setCover(r.Context(), tx, ws, spec.Key, id, fid.String()); err != nil {
+				return err
+			}
 		}
 		if field != "" {
 			current, _, err := h.getRow(r.Context(), tx, ws, spec, id, nil)
@@ -520,7 +510,9 @@ func (h *Handler) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.bus.Kick()
-	shared.WriteJSON(w, http.StatusCreated, FileInfo{ID: fid.String(), Name: name, ContentType: ct, Size: len(data), Field: field, CreatedAt: time.Now(), DocType: docType})
+	out := FileInfo{ID: fid.String(), Name: name, ContentType: ct, Size: len(data), Field: field, CreatedAt: time.Now(), DocType: docType, Category: category, IsCover: cover && strings.HasPrefix(ct, "image/")}
+	h.withLinks(&out)
+	shared.WriteJSON(w, http.StatusCreated, out)
 }
 
 func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
@@ -528,10 +520,16 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// ?category=product&kind=image narrow the list (D-197); the cover photo comes first.
+	q := r.URL.Query()
+	kind := q.Get("kind")
 	rows, err := h.store.Pool.Query(r.Context(), `SELECT f.id::text, f.name, f.content_type, f.size_bytes, COALESCE(f.field_key, ''), COALESCE(i.display_name, ''), f.created_at,
-		       COALESCE(f.doc_type, ''), COALESCE(v.display_name, ''), f.verified_at
+		       COALESCE(f.doc_type, ''), COALESCE(v.display_name, ''), f.verified_at, COALESCE(f.category, ''), f.is_cover
 		FROM crm.files f LEFT JOIN crm.identities i ON i.id = f.created_by LEFT JOIN crm.identities v ON v.id = f.verified_by
-		WHERE f.workspace_id = $1 AND f.object_key = $2 AND f.record_id = $3 AND f.deleted_at IS NULL ORDER BY f.created_at DESC`, ws, spec.Key, id)
+		WHERE f.workspace_id = $1 AND f.object_key = $2 AND f.record_id = $3 AND f.deleted_at IS NULL
+		  AND ($4 = '' OR f.category = $4) AND ($5 = '' OR ($5 = 'image' AND f.content_type LIKE 'image/%') OR ($5 = 'pdf' AND f.content_type = 'application/pdf')
+		       OR ($5 = 'document' AND f.content_type NOT LIKE 'image/%'))
+		ORDER BY f.is_cover DESC, f.created_at DESC`, ws, spec.Key, id, strings.ToLower(q.Get("category")), kind)
 	if err != nil {
 		shared.WriteError(w, r, err)
 		return
@@ -540,10 +538,11 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	out := []FileInfo{}
 	for rows.Next() {
 		var f FileInfo
-		if err := rows.Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.Field, &f.CreatedBy, &f.CreatedAt, &f.DocType, &f.VerifiedBy, &f.VerifiedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.Field, &f.CreatedBy, &f.CreatedAt, &f.DocType, &f.VerifiedBy, &f.VerifiedAt, &f.Category, &f.IsCover); err != nil {
 			shared.WriteError(w, r, err)
 			return
 		}
+		h.withLinks(&f)
 		out = append(out, f)
 	}
 	respond(w, r, http.StatusOK, map[string]any{"data": out}, rows.Err())
@@ -613,6 +612,7 @@ func (h *Handler) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	sc := scopeFrom(r.Context())
 	a := actorFromRequest(r, "ui")
+	var blobKey string
 	err = h.store.WithTx(r.Context(), func(tx pgx.Tx) error {
 		// A law firm's file on hold or in retention keeps its attachments too (D-185).
 		if rec, _, err := h.getRow(r.Context(), tx, sc.WS, spec, recordID, nil); err == nil {
@@ -620,7 +620,9 @@ func (h *Handler) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		if _, err := tx.Exec(r.Context(), `UPDATE crm.files SET deleted_at = now() WHERE id = $1`, f.ID); err != nil {
+		// The original is erased, not hidden: its live links stop working at once (D-197).
+		var err error
+		if blobKey, err = purgeFile(r.Context(), tx, f.ID); err != nil {
 			return err
 		}
 		if f.Field != "" {
@@ -646,6 +648,8 @@ func (h *Handler) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, r, err)
 		return
 	}
+	h.dropBlob(blobKey)
+	h.bus.Kick()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -667,6 +671,8 @@ func (h *Handler) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DocType  *string `json:"docType"`
 		Verified *bool   `json:"verified"`
+		Category *string `json:"category"`
+		Cover    *bool   `json:"cover"`
 	}
 	if err := shared.DecodeJSON(w, r, &in); err != nil {
 		shared.WriteError(w, r, err)
@@ -678,9 +684,38 @@ func (h *Handler) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Category != nil {
+		c, err := cleanCategory(*in.Category)
+		if err != nil {
+			shared.WriteError(w, r, err)
+			return
+		}
+		in.Category = &c
+	}
+	if in.Cover != nil && *in.Cover && !strings.HasPrefix(f.ContentType, "image/") {
+		shared.WriteError(w, r, shared.Validation(map[string]string{"cover": "Only a photo can be the cover."}))
+		return
+	}
 	sc := scopeFrom(r.Context())
 	a := actorFromRequest(r, "ui")
 	err = h.store.WithTx(r.Context(), func(tx pgx.Tx) error {
+		if in.Category != nil {
+			if _, err := tx.Exec(r.Context(), `UPDATE crm.files SET category = NULLIF($2, '') WHERE id = $1`, f.ID, *in.Category); err != nil {
+				return err
+			}
+		}
+		if in.Cover != nil {
+			if *in.Cover {
+				if err := setCover(r.Context(), tx, sc.WS, spec.Key, recordID, f.ID); err != nil {
+					return err
+				}
+				if err := insertActivity(r.Context(), tx, sc.WS, spec.Key, recordID, "file.cover", "Made "+f.Name+" the cover photo", map[string]any{"fileId": f.ID}, a.ID); err != nil {
+					return err
+				}
+			} else if _, err := tx.Exec(r.Context(), `UPDATE crm.files SET is_cover = false WHERE id = $1`, f.ID); err != nil {
+				return err
+			}
+		}
 		if in.DocType != nil {
 			if _, err := tx.Exec(r.Context(), `UPDATE crm.files SET doc_type = NULLIF($2, '') WHERE id = $1`, f.ID, *in.DocType); err != nil {
 				return err
@@ -705,5 +740,6 @@ func (h *Handler) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, r, err)
 		return
 	}
+	h.bus.Kick()
 	w.WriteHeader(http.StatusNoContent)
 }

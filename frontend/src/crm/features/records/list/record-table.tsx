@@ -112,7 +112,7 @@ export function RecordTable({
     queryKey: ['covers', scope.prefix, object, coverIds.join(',')],
     enabled: coverIds.length > 0,
     staleTime: 60_000,
-    queryFn: () => api<{ data: Record<string, string> }>(`${scope.prefix}/mobile/covers?object=${encodeURIComponent(String(object))}&ids=${coverIds.join(',')}`).then((r) => r.data)
+    queryFn: () => api<{ data: Record<string, string>; thumbs?: Record<string, string> }>(`${scope.prefix}/mobile/covers?object=${encodeURIComponent(String(object))}&ids=${coverIds.join(',')}`)
   });
   const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggleAll = () => {
@@ -131,7 +131,9 @@ export function RecordTable({
   const py = compact ? 'py-1' : 'py-2';
   const colCount = 2 + (showWorkspace ? 1 : 0) + (binMode ? 2 : 0) + columns.length;
   // A product's cover photo beside its name (D-193), found the same way as on the phone.
-  const coverOf = (r: RecordRow): string | undefined => covers.data?.[r.id] || undefined;
+  // The cover's small live thumbnail (D-197), else the signed-in route.
+  const coverOf = (r: RecordRow): string | undefined =>
+    covers.data?.thumbs?.[r.id] || (covers.data?.data?.[r.id] ? scope.api.fileUrl(covers.data.data[r.id], true) : undefined);
   const renderRow = (r: RecordRow) => {
             const href = rowHref(scope, object, r);
             const on = selected.has(r.id);
@@ -143,7 +145,7 @@ export function RecordTable({
                 <td className={cn('max-w-[280px] pl-1 pr-3', py)}>
                   <div className="flex items-center gap-2.5">
                   {coverOf(r) ? (
-                    <img src={scope.api.fileUrl(coverOf(r)!, true)} alt="" className="size-9 shrink-0 rounded-md border object-cover" />
+                    <img src={coverOf(r)} alt="" loading="lazy" className="size-9 shrink-0 rounded-md border object-cover" />
                   ) : coverIds.length && covers.data ? (
                     <img src={productArt({ name: r.title, category: String((r.values as Record<string, unknown> | undefined)?.category ?? ''), label: false })} alt="" title="Sample picture" className="size-9 shrink-0 rounded-md border object-cover" />
                   ) : null}

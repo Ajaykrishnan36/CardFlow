@@ -164,3 +164,15 @@ func (s *S3Service) GetPublicURL(objectKey string) string {
 	}
 	return fmt.Sprintf("%s/%s/%s", s.cfg.S3Endpoint, s.cfg.S3PublicBucket, objectKey)
 }
+
+// DeleteObject removes a private object (a CRM file that was replaced or deleted).
+func (s *S3Service) DeleteObject(ctx context.Context, objectKey string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.cfg.S3PrivateBucket),
+		Key:    aws.String(objectKey),
+	})
+	if err != nil {
+		return fmt.Errorf("s3 delete object: %w", err)
+	}
+	return nil
+}

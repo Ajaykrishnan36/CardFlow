@@ -11,6 +11,9 @@ import (
 // Photos in PDFs (D-193): a quote shows each product's cover photo beside its line. Photos
 // are shrunk to a small JPEG first, so a quote stays a light attachment.
 
+// maxThumbPixels: pictures larger than this (40 MP) are never decoded on the server.
+const maxThumbPixels = 40_000_000
+
 type pdfImage struct {
 	w, h int
 	data []byte // JPEG
@@ -18,6 +21,10 @@ type pdfImage struct {
 
 // pdfThumb decodes a JPEG or PNG and returns it as a JPEG at most max px on its long side.
 func pdfThumb(raw []byte, max int) (pdfImage, bool) {
+	// A small file can claim a huge picture (a "decompression bomb"): check the size first.
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(raw)); err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxThumbPixels {
+		return pdfImage{}, false
+	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return pdfImage{}, false

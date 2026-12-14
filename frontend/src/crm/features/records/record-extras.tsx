@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CircleCheck, Download, FileText, GitMerge, ImageIcon, Mail, Trash2, Upload } from 'lucide-react';
+import { CircleCheck, Download, Eye, FileText, GitMerge, ImageIcon, Link2, Mail, RefreshCw, Star, Trash2, Upload } from 'lucide-react';
 import { isApiError } from '@crm/api/client';
 import { workspaceToolsApi } from '@crm/api/endpoints';
 import type { FieldDef, ObjectKey, ObjectMeta, RecordRow } from '@crm/api/types';
@@ -37,12 +37,21 @@ export const DOC_TYPES: Array<{ value: string; label: string }> = [
 ];
 const docLabel = (v?: string) => DOC_TYPES.find((d) => d.value === v)?.label;
 
+/** Live links (D-197) with the signed-in download route as a fallback. */
+export const filePreview = (api: { fileUrl: (id: string, inline?: boolean) => string }, f: { id: string; previewUrl?: string }) => f.previewUrl || api.fileUrl(f.id, true);
+export const fileDownload = (api: { fileUrl: (id: string, inline?: boolean) => string }, f: { id: string; downloadUrl?: string }) => f.downloadUrl || api.fileUrl(f.id);
+export const fileThumb = (api: { fileUrl: (id: string, inline?: boolean) => string }, f: { id: string; thumbUrl?: string; previewUrl?: string }) =>
+  f.thumbUrl || f.previewUrl || api.fileUrl(f.id, true);
+
 /** A record's documents (D-170): PDFs and photos, each with what it is and whether it was checked. */
 export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: string; canWrite: boolean }) {
   const { t } = useTranslation();
   const scope = useRecordScope();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
+  const swapInput = useRef<HTMLInputElement>(null);
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const [filter, setFilter] = useState('all');
   const [docType, setDocType] = useState('pan');
   const key = [...recordKeys.detail(scope.prefix, object, id), 'files'];
   const q = useQuery({ queryKey: key, queryFn: () => scope.api.files(object, id) });
@@ -62,7 +71,42 @@ export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: s
   });
   const remove = useMutation({
     mutationFn: (fid: string) => scope.api.deleteFile(fid),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: key })
+    onSuccess: () => {
+      refresh();
+      void qc.invalidateQueries({ queryKey: recordKeys.detail(scope.prefix, object, id) });
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : t('common.genericError'))
+  });
+  const replace = useMutation({
+    mutationFn: (x: { id: string; file: File }) => scope.api.replaceFile(x.id, x.file),
+    onSuccess: (f) => {
+      toast.success(`Replaced with ${f.name}`);
+      refresh();
+      void qc.invalidateQueries({ queryKey: recordKeys.detail(scope.prefix, object, id) });
+    },
+    onError: (e) => toast.error(isApiError(e) ? Object.values(e.fieldErrors)[0] ?? e.message : t('common.genericError'))
+  });
+  const cover = useMutation({
+    mutationFn: (fid: string) => scope.api.updateFile(fid, { cover: true }),
+    onSuccess: () => {
+      toast.success('Cover photo set');
+      refresh();
+      void qc.invalidateQueries({ queryKey: recordKeys.all(scope.prefix, object) });
+      void qc.invalidateQueries({ queryKey: ['covers'] });
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : t('common.genericError'))
+  });
+  const share = useMutation({
+    mutationFn: (fid: string) => scope.api.shareFile(fid, { days: 7 }),
+    onSuccess: async (r) => {
+      try {
+        await navigator.clipboard.writeText(r.url);
+        toast.success('Link copied — it works for 7 days');
+      } catch {
+        window.prompt('Copy this link (works for 7 days):', r.url);
+      }
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : t('common.genericError'))
   });
   const onFiles = (list: FileList | null) => {
     for (const f of Array.from(list ?? []).slice(0, 10)) {
@@ -70,8 +114,19 @@ export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: s
       else upload.mutate(f);
     }
   };
-  const files = q.data ?? [];
-  const checked = files.filter((f) => f.verifiedAt).length;
+  const all = q.data ?? [];
+  const isImage = (ct: string) => ct.startsWith('image/');
+  const cats = Array.from(new Set(all.map((f) => f.category).filter((c): c is string => Boolean(c))));
+  const files = all.filter((f) =>
+    filter === 'all' ? true : filter === 'photos' ? isImage(f.contentType) : filter === 'docs' ? !isImage(f.contentType) : f.category === filter
+  );
+  const checked = all.filter((f) => f.verifiedAt).length;
+  const chips: Array<[string, string]> = [
+    ['all', `All ${all.length}`],
+    ['photos', `Photos ${all.filter((f) => isImage(f.contentType)).length}`],
+    ['docs', `Documents ${all.filter((f) => !isImage(f.contentType)).length}`],
+    ...cats.map((c): [string, string] => [c, c.charAt(0).toUpperCase() + c.slice(1)])
+  ];
   return (
     <div className="space-y-3 p-3 sm:p-4">
       {canWrite ? (
@@ -90,14 +145,38 @@ export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: s
             className="flex flex-1 items-center justify-center gap-2 rounded-lg border-2 border-dashed px-4 py-4 text-[13px] text-muted-foreground hover:border-primary/40 hover:bg-primary-soft/40 hover:text-foreground"
           >
             <Upload className="size-4" aria-hidden /> {upload.isPending ? t('files.uploading') : t('files.drop')}
-            <input ref={input} type="file" multiple accept="application/pdf,image/*,.doc,.docx" className="hidden" onChange={(e) => onFiles(e.target.files)} />
+            <input ref={input} type="file" multiple accept="application/pdf,image/*,video/*,.doc,.docx,.xls,.xlsx,.csv" className="hidden" onChange={(e) => onFiles(e.target.files)} />
           </button>
         </div>
       ) : null}
-      {files.length ? (
-        <p className="text-xs text-muted-foreground">
-          {files.length} document{files.length === 1 ? '' : 's'} · {checked} verified{files.length - checked ? ` · ${files.length - checked} to check` : ''}
-        </p>
+      <input
+        ref={swapInput}
+        type="file"
+        accept="application/pdf,image/*,video/*,.doc,.docx,.xls,.xlsx,.csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && swapping) replace.mutate({ id: swapping, file: f });
+          e.target.value = '';
+          setSwapping(null);
+        }}
+      />
+      {all.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chips.map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setFilter(k)}
+              className={`rounded-full border px-2.5 py-0.5 text-xs ${filter === k ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="ml-auto text-xs text-muted-foreground">
+            {checked} verified{all.length - checked ? ` · ${all.length - checked} to check` : ''}
+          </span>
+        </div>
       ) : null}
       {q.isPending ? (
         <Skeleton className="h-16" />
@@ -110,18 +189,21 @@ export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: s
             return (
               <li key={f.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 {image ? (
-                  <img src={scope.api.fileUrl(f.id, true)} alt="" className="size-10 shrink-0 rounded border object-cover" />
+                  <a href={filePreview(scope.api, f)} target="_blank" rel="noreferrer" className="shrink-0">
+                    <img src={fileThumb(scope.api, f)} alt="" loading="lazy" className="size-10 rounded border object-cover" />
+                  </a>
                 ) : (
                   <span className="grid size-10 shrink-0 place-items-center rounded border bg-muted text-muted-foreground">
                     {f.contentType.startsWith('image/') ? <ImageIcon className="size-4" /> : <FileText className="size-4" />}
                   </span>
                 )}
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-56">
                   <p className="flex flex-wrap items-center gap-1.5">
-                    {docLabel(f.docType) ? <Badge tone="primary">{docLabel(f.docType)}</Badge> : null}
+                    {f.isCover ? <Badge tone="primary">Cover</Badge> : null}
+                    {docLabel(f.docType) ? <Badge tone="primary">{docLabel(f.docType)}</Badge> : f.category ? <Badge>{f.category}</Badge> : null}
                     {f.verifiedAt ? <Badge tone="success">Verified{f.verifiedBy ? ` by ${f.verifiedBy}` : ''}</Badge> : <Badge tone="warning">Not checked</Badge>}
                   </p>
-                  <a href={scope.api.fileUrl(f.id, image || f.contentType === 'application/pdf')} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[13px] font-medium text-primary hover:underline">
+                  <a href={filePreview(scope.api, f)} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[13px] font-medium text-primary hover:underline">
                     {f.name}
                   </a>
                   <p className="text-xs text-muted-foreground">
@@ -129,21 +211,59 @@ export function RecordFiles({ object, id, canWrite }: { object: ObjectKey; id: s
                     {relativeTime(f.createdAt)}
                   </p>
                 </div>
+                <div className="ml-auto flex flex-wrap items-center gap-1">
                 {canWrite ? (
                   <Button size="sm" variant={f.verifiedAt ? 'ghost' : 'outline'} loading={update.isPending && update.variables?.id === f.id} onClick={() => update.mutate({ id: f.id, verified: !f.verifiedAt })}>
                     {f.verifiedAt ? 'Undo verify' : <><CircleCheck /> Verify</>}
                   </Button>
                 ) : null}
+                {canWrite && image && !f.isCover ? (
+                  <Button variant="subtle" size="icon-sm" title="Make cover photo" aria-label={`Make ${f.name} the cover photo`} loading={cover.isPending && cover.variables === f.id} onClick={() => cover.mutate(f.id)}>
+                    <Star />
+                  </Button>
+                ) : null}
                 <Button variant="subtle" size="icon-sm" asChild>
-                  <a href={scope.api.fileUrl(f.id)} aria-label={t('files.download', { name: f.name })}>
+                  <a href={filePreview(scope.api, f)} target="_blank" rel="noreferrer" title="Preview" aria-label={`Preview ${f.name}`}>
+                    <Eye />
+                  </a>
+                </Button>
+                <Button variant="subtle" size="icon-sm" asChild>
+                  <a href={fileDownload(scope.api, f)} title="Download" aria-label={t('files.download', { name: f.name })}>
                     <Download />
                   </a>
                 </Button>
+                <Button variant="subtle" size="icon-sm" title="Copy a 7-day link" aria-label={`Copy a link to ${f.name}`} loading={share.isPending && share.variables === f.id} onClick={() => share.mutate(f.id)}>
+                  <Link2 />
+                </Button>
                 {canWrite ? (
-                  <Button variant="subtle" size="icon-sm" onClick={() => remove.mutate(f.id)} aria-label={t('files.delete', { name: f.name })}>
+                  <Button
+                    variant="subtle"
+                    size="icon-sm"
+                    title="Replace"
+                    aria-label={`Replace ${f.name}`}
+                    loading={replace.isPending && replace.variables?.id === f.id}
+                    onClick={() => {
+                      setSwapping(f.id);
+                      swapInput.current?.click();
+                    }}
+                  >
+                    <RefreshCw />
+                  </Button>
+                ) : null}
+                {canWrite ? (
+                  <Button
+                    variant="subtle"
+                    size="icon-sm"
+                    title="Delete"
+                    onClick={() => {
+                      if (window.confirm(`Delete ${f.name}? The file and its links are removed for good.`)) remove.mutate(f.id);
+                    }}
+                    aria-label={t('files.delete', { name: f.name })}
+                  >
                     <Trash2 />
                   </Button>
                 ) : null}
+                </div>
               </li>
             );
           })}

@@ -173,6 +173,8 @@ func (h *Handler) mountRecords(r chi.Router, prefix string) {
 	r.Get(prefix+"/files/{fileId}", h.handleDownloadFile)
 	r.Delete(prefix+"/files/{fileId}", h.handleDeleteFile)
 	r.Patch(prefix+"/files/{fileId}", h.handleUpdateFile)
+	r.Put(prefix+"/files/{fileId}", h.handleReplaceFile)
+	r.Post(prefix+"/files/{fileId}/share", h.handleShareFile)
 	r.Delete(prefix+"/timeline/{itemId}", h.handleDeleteTimelineItem)
 	r.Get(prefix+"/favorites", h.handleListFavorites)
 	r.Post(prefix+"/favorites", h.handleAddFavorite)
@@ -285,6 +287,8 @@ func (h *Handler) PublicRoutes(r chi.Router) {
 	r.Get("/public/unsubscribe/{token}", h.HandleUnsubscribe)
 	r.Post("/public/unsubscribe/{token}", h.HandleUnsubscribe)
 	r.Get("/public/shared/{token}", h.HandleSharedDocument)
+	r.Get("/public/files/{fileId}/{mode}", h.HandlePublicFile)
+	r.Head("/public/files/{fileId}/{mode}", h.HandlePublicFile)
 	r.Get("/public/whatsapp/webhook", h.HandleWaWebhookVerify)
 	r.Get("/public/portal/{token}", h.HandlePortal)
 	r.Post("/public/portal/{token}/upload", h.HandlePortalUpload)
@@ -828,6 +832,9 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		})
 	if err == nil {
 		h.bus.Kick()
+		if row, ok := resp.(*Row); ok {
+			h.linkRow(row)
+		}
 	}
 	respond(w, r, status, resp, err)
 }
@@ -866,6 +873,7 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		h.bus.Kick()
+		h.linkRow(row)
 	}
 	respond(w, r, http.StatusOK, row, err)
 }

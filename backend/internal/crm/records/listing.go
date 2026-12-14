@@ -184,6 +184,7 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, r, err)
 		return
 	}
+	h.linkRows(rows)
 	resp["data"], resp["total"] = rows, total
 	if raw := r.URL.Query().Get("agg"); raw != "" {
 		agg, err := h.aggregates(r.Context(), ws, spec, p, raw)
