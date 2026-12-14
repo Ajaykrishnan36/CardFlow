@@ -16,6 +16,7 @@ import (
 	"cardflow-backend/internal/crm/shared"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -129,7 +130,12 @@ func (im *Importer) handle(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if err := im.apply(ctx, b); err != nil {
 		slog.Error("crm transfer: import failed — nothing was changed", "error", err)
-		shared.WriteError(w, r, shared.BadRequest("Import failed, nothing was changed: "+err.Error()))
+		msg := err.Error()
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && (pe.Detail != "" || pe.Hint != "") {
+			msg += " — " + pe.Detail + " " + pe.Hint
+		}
+		shared.WriteError(w, r, shared.BadRequest("Import failed, nothing was changed: "+msg))
 		return
 	}
 	after, _ := summarize(ctx, im.Pool)
@@ -187,6 +193,20 @@ func (im *Importer) check(ctx context.Context, b *Bundle) ([]string, error) {
 	for t := range inBundle {
 		problems = append(problems, "table missing here: "+t)
 	}
+	// Tables outside the move that point at tables in it would stop the wipe.
+	frows, err := im.Pool.Query(ctx, `SELECT c.conrelid::regclass::text, c.confrelid::regclass::text, c.conname FROM pg_constraint c
+		JOIN pg_class s ON s.oid = c.conrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
+		JOIN pg_class d ON d.oid = c.confrelid JOIN pg_namespace dn ON dn.oid = d.relnamespace
+		WHERE c.contype = 'f' AND dn.nspname IN ('crm', 'public') AND (sn.nspname || '.' || s.relname) <> ALL($1)`, bundleNames(b))
+	if err != nil {
+		return nil, err
+	}
+	for frows.Next() {
+		var src, dst, name string
+		_ = frows.Scan(&src, &dst, &name)
+		problems = append(problems, fmt.Sprintf("%s (outside the move) points at %s through %s", src, dst, name))
+	}
+	frows.Close()
 	for _, t := range extra {
 		var n int64
 		if err := im.Pool.QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier(strings.SplitN(t, ".", 2)).Sanitize()).Scan(&n); err == nil && n > 0 {
@@ -288,4 +308,12 @@ func (im *Importer) apply(ctx context.Context, b *Bundle) error {
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func bundleNames(b *Bundle) []string {
+	out := make([]string, len(b.Tables))
+	for i, t := range b.Tables {
+		out[i] = t.Schema + "." + t.Name
+	}
+	return out
 }
