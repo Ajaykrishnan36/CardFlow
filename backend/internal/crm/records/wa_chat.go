@@ -696,12 +696,13 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Text      string   `json:"text"`
-		Template  string   `json:"template"`
-		Language  string   `json:"language"`
-		Params    []string `json:"params"`
-		QuoteID   string   `json:"quoteId"`
-		ProductID string   `json:"productId"`
+		Text       string   `json:"text"`
+		Template   string   `json:"template"`
+		Language   string   `json:"language"`
+		Params     []string `json:"params"`
+		QuoteID    string   `json:"quoteId"`
+		ProductID  string   `json:"productId"`
+		ProductIDs []string `json:"productIds"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 		shared.WriteError(w, r, shared.Validation(map[string]string{"message": "Type a message."}))
@@ -718,11 +719,9 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 	who := strings.TrimSpace(firstNonEmpty(row.text("firstName"), row.Title, "there"))
 	lang := h.clientLang(ctx, sc.WS, row)
 	// sendText: free text inside the 24 hours; outside them, through the CRM's approved template.
-	sendText := func(kind, text, quoteID string) {
+	sendText := func(kind, text, quoteID string) (string, error) {
 		if open {
-			id, err := h.waSend(ctx, a, me, phone, links, kind, text, "", map[string]any{"type": "text", "text": map[string]any{"body": text, "preview_url": true}}, nil, "", "", quoteID)
-			h.waRespond(w, r, id, err)
-			return
+			return h.waSend(ctx, a, me, phone, links, kind, text, "", map[string]any{"type": "text", "text": map[string]any{"body": text, "preview_url": true}}, nil, "", "", quoteID)
 		}
 		var tpl *waTemplate
 		for i, t := range a.Templates {
@@ -739,17 +738,38 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			if tpl != nil && strings.EqualFold(tpl.Status, "REJECTED") {
 				msg = "Meta rejected the message template. Start the chat with another approved template."
 			}
-			shared.WriteError(w, r, shared.Validation(map[string]string{"message": msg}))
-			return
+			return "", shared.Validation(map[string]string{"message": msg})
 		}
 		flat := strings.Join(strings.Fields(text), " ")
 		if len(flat) > 900 {
 			flat = flat[:900] + "…"
 		}
 		params := []any{map[string]string{"type": "text", "text": who}, map[string]string{"type": "text", "text": firstNonEmpty(b.name, "us")}, map[string]string{"type": "text", "text": flat}}
-		id, err := h.waSend(ctx, a, me, phone, links, kind, text, tpl.Name, map[string]any{"type": "template", "template": map[string]any{
+		return h.waSend(ctx, a, me, phone, links, kind, text, tpl.Name, map[string]any{"type": "template", "template": map[string]any{
 			"name": tpl.Name, "language": map[string]string{"code": tpl.Language}, "components": []any{map[string]any{"type": "body", "parameters": params}}}}, nil, "", "", quoteID)
-		h.waRespond(w, r, id, err)
+	}
+	// Products: one id, or several (up to 10) sent together.
+	pids := []uuid.UUID{}
+	for _, s := range append([]string{in.ProductID}, in.ProductIDs...) {
+		if s == "" {
+			continue
+		}
+		pid, err := uuid.Parse(s)
+		if err != nil || !sc.Can("catalog_items", "read") {
+			shared.WriteError(w, r, errForbidden)
+			return
+		}
+		dup := false
+		for _, x := range pids {
+			dup = dup || x == pid
+		}
+		if !dup {
+			pids = append(pids, pid)
+		}
+	}
+	if len(pids) > 10 {
+		shared.WriteError(w, r, shared.Validation(map[string]string{"message": "Send up to 10 products at a time."}))
+		return
 	}
 	switch {
 	case in.QuoteID != "":
@@ -763,54 +783,85 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, r, err)
 			return
 		}
-		pdf, name, caption, err := h.quotePDF(ctx, sc.WS, q, lang)
-		if err != nil {
-			shared.WriteError(w, r, err)
-			return
-		}
 		if !open {
-			// A file can't go first: tell them it's ready; the PDF follows when they reply.
+			// A file can't go first: tell them it's ready; the PDF is sent by itself when they reply (D-202).
+			_, _, caption, err := h.quotePDF(ctx, sc.WS, q, lang)
+			if err != nil {
+				shared.WriteError(w, r, err)
+				return
+			}
 			note := caption + ". Reply to this message and we'll send you the PDF."
 			if lang == "ta" {
 				note = caption + tamil["replyPDF"]
 			}
-			sendText("text", note, q.ID)
-			return
-		}
-		mediaID, err := waUploadMedia(ctx, a.PhoneID, a.token, name, "application/pdf", pdf)
-		if err != nil {
-			shared.WriteError(w, r, shared.Validation(map[string]string{"message": "WhatsApp didn't take the PDF: " + err.Error()}))
-			return
-		}
-		id, err := h.waSend(ctx, a, me, phone, links, "document", caption, "", map[string]any{"type": "document", "document": map[string]any{"id": mediaID, "filename": name, "caption": caption}},
-			pdf, "application/pdf", name, q.ID)
-		h.waRespond(w, r, id, err)
-	case in.ProductID != "":
-		pid, err := uuid.Parse(in.ProductID)
-		if err != nil || !sc.Can("catalog_items", "read") {
-			shared.WriteError(w, r, errForbidden)
-			return
-		}
-		p, _, err := h.getRow(ctx, h.store.Pool, sc.WS, specFor("catalog_items"), pid, nil)
-		if err != nil {
-			shared.WriteError(w, r, err)
-			return
-		}
-		// With a photo and an open chat, the product goes as its photo with the details as the caption (D-193).
-		text := waProductText(p, lang)
-		if img, mime, fname, ok := h.coverImage(ctx, sc.WS, "catalog_items", pid); ok && open {
-			caption := text
-			if len(caption) > 1000 {
-				caption = caption[:1000] + "…"
+			id, err := sendText("text", note, q.ID)
+			if err == nil {
+				h.waQueue(ctx, sc.WS, phone, "quote", qid, lang, links, me)
 			}
-			if mediaID, err := waUploadMedia(ctx, a.PhoneID, a.token, fname, mime, img); err == nil {
-				id, err := h.waSend(ctx, a, me, phone, links, "image", text, "", map[string]any{"type": "image", "image": map[string]any{"id": mediaID, "caption": caption}},
-					img, mime, fname, "")
-				h.waRespond(w, r, id, err)
+			h.waRespond(w, r, id, err)
+			return
+		}
+		id, err := h.waShareQuote(ctx, a, me, phone, links, q, lang)
+		h.waRespond(w, r, id, err)
+	case len(pids) > 0:
+		prods := []*Row{}
+		for _, pid := range pids {
+			p, _, err := h.getRow(ctx, h.store.Pool, sc.WS, specFor("catalog_items"), pid, nil)
+			if err != nil {
+				shared.WriteError(w, r, err)
 				return
 			}
+			prods = append(prods, p)
 		}
-		sendText("product", text, "")
+		if open {
+			// Each product as its photo with name and price as the caption: WhatsApp shows them as an album (D-193, D-202).
+			lastID := ""
+			for _, p := range prods {
+				id, err := h.waShareProduct(ctx, a, me, phone, links, p, lang)
+				if err != nil {
+					h.waRespond(w, r, id, err)
+					return
+				}
+				lastID = id
+			}
+			h.waRespond(w, r, lastID, nil)
+			return
+		}
+		// Outside the 24 hours only the template can go: the list now, the photos when they reply.
+		text := ""
+		withPhoto := []uuid.UUID{}
+		if len(prods) == 1 {
+			text = waProductText(prods[0], lang)
+		} else {
+			lines := []string{}
+			for i, p := range prods {
+				l := fmt.Sprintf("%d. %s", i+1, p.Title)
+				if p.num("unitPrice") > 0 {
+					l += " - Rs. " + inrGroup(Cents(int64(p.num("unitPrice")*100+0.5)))
+				}
+				lines = append(lines, l)
+			}
+			text = strings.Join(lines, "\n")
+		}
+		for _, p := range prods {
+			if pid, err := uuid.Parse(p.ID); err == nil && h.hasCoverImage(ctx, sc.WS, "catalog_items", pid) {
+				withPhoto = append(withPhoto, pid)
+			}
+		}
+		if len(withPhoto) > 0 {
+			if lang == "ta" {
+				text += "\n\n" + tamil["replyPhotos"]
+			} else {
+				text += "\n\nReply to this message and we'll send you the photos."
+			}
+		}
+		id, err := sendText("product", text, "")
+		if err == nil {
+			for _, pid := range withPhoto {
+				h.waQueue(ctx, sc.WS, phone, "product", pid, lang, links, me)
+			}
+		}
+		h.waRespond(w, r, id, err)
 	case in.Template != "":
 		var tpl *waTemplate
 		for i, t := range a.Templates {
@@ -851,7 +902,8 @@ func (h *Handler) handleWaSend(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, r, shared.Validation(map[string]string{"message": "Type a message (up to 4096 characters)."}))
 			return
 		}
-		sendText("text", text, "")
+		id, err := sendText("text", text, "")
+		h.waRespond(w, r, id, err)
 	}
 }
 
@@ -1107,6 +1159,8 @@ func (h *Handler) waProcess(ctx context.Context, raw json.RawMessage) {
 			VALUES ($1, $2, 'in', $3, $4, $5, $6, $7, $8, $9, 'received', $10::uuid, $11::uuid, $12::uuid, $13) ON CONFLICT DO NOTHING`,
 			a.WS, id, peer, names[from], kind, body, mediaArg, mediaType, mediaName, nz(lead), nz(contact), nz(account), ts)
 		h.waNotify(ctx, a, lead, contact, firstNonEmpty(names[from], "+"+peer), body)
+		// The customer wrote, so the chat is open: send the photos and PDFs that waited (D-202).
+		go h.waDeliverPending(a, peer)
 	}
 }
 

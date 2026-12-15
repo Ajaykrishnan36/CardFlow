@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NotFoundPage } from '@crm/features/system/pages';
 import { useTranslation } from 'react-i18next';
+import { formatMoney } from '@crm/lib/money';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -37,7 +38,7 @@ import { isForbidden, RecordNoAccess } from './record-states';
 import { ChecklistCard } from './checklist-card';
 import {
   AccountTerritoryCard, BookAppointmentButton, BundleCard, CaseWorkOrderButton, ContactRolesCard, CreditNoteCard, DocumentLinesCard, EntitlementUsageCard,
-  PriceEntriesCard, RecordCampaignsCard, RecordTeamCard, TerritoryMembersCard, hasContactRoles, hasLines, hasRecordTeam
+  PriceBookTable, PriceEntriesCard, RecordCampaignsCard, RecordTeamCard, TerritoryMembersCard, hasContactRoles, hasLines, hasRecordTeam
 } from './record-commerce';
 import { DealWorkspace } from './deal-workspace';
 import { CaseSlaCard, InvoicePaymentsCard, PaymentAllocationsCard, RelationshipsCard, RenewContractButton } from './record-enterprise';
@@ -514,6 +515,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
           {inWorkspace && object === 'case_intakes' ? <ServicePanel record={record} /> : null}
           {inWorkspace ? <ChecklistCard object={object} record={record} /> : null}
           {inWorkspace && hasLines(object) ? <DocumentLinesCard object={object} record={record} /> : null}
+          {inWorkspace && object === 'price_books' ? <PriceBookTable record={record} /> : null}
           {ticketId ? <TicketConversation code={workspaceCode} ticketId={ticketId} canReply={canEdit} /> : null}
           <Card className="overflow-hidden">
             <Tabs
@@ -654,7 +656,6 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
           {inWorkspace && object === 'payments' ? <PaymentAllocationsCard record={record} canEdit={canEdit} /> : null}
           {inWorkspace && object === 'credit_notes' ? <CreditNoteCard record={record} /> : null}
           {inWorkspace && object === 'entitlements' ? <EntitlementUsageCard record={record} /> : null}
-          {inWorkspace && object === 'price_books' ? <PriceEntriesCard mode="book" record={record} /> : null}
           {inWorkspace && object === 'catalog_items' ? <PriceEntriesCard mode="item" record={record} /> : null}
           {inWorkspace && object === 'catalog_items' ? <BundleCard record={record} /> : null}
           {inWorkspace && object === 'territories' ? <TerritoryMembersCard record={record} /> : null}
@@ -808,6 +809,17 @@ function FieldCell({
   );
 }
 
+/** A related row's subtitle as people read it (D-202): "Amount ₹1,56,794.40", "5 Nov 2026". */
+function subtitleText(list: RelatedList, v?: string): string {
+  if (!v) return '';
+  if (list.subtitleType === 'currency' && /^-?\d+(\.\d+)?$/.test(v)) return `${list.subtitleLabel ? `${list.subtitleLabel} ` : ''}${formatMoney(Number(v))}`;
+  if ((list.subtitleType === 'date' || list.subtitleType === 'datetime') && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const d = new Date(v.length <= 10 ? `${v}T00:00:00` : v);
+    if (!Number.isNaN(d.getTime())) return `${list.subtitleLabel ? `${list.subtitleLabel} ` : ''}${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+  return v;
+}
+
 function RelatedCard({ list, compact, onViewAll }: { list: RelatedList; compact?: boolean; onViewAll?: () => void }) {
   const { t } = useTranslation();
   const scope = useRecordScope();
@@ -859,7 +871,7 @@ function RelatedCard({ list, compact, onViewAll }: { list: RelatedList; compact?
                   <p className="truncate text-xs text-muted-foreground">
                     {r.code ? <span className="font-mono">{r.code}</span> : null}
                     {r.code && r.subtitle ? ' · ' : null}
-                    {r.subtitle}
+                    {subtitleText(list, r.subtitle)}
                   </p>
                 </div>
                 {r.status ? <Badge tone={guessTone(r.status)}>{humanize(r.status)}</Badge> : null}

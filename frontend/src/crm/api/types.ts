@@ -582,6 +582,9 @@ export interface RelatedList {
   /** activities = timeline entries (no link); tickets = support tickets (link to the workspace Support page). */
   object: ObjectKey | 'workspaces' | 'users' | 'activities' | 'tickets' | 'app-users' | 'app-businesses' | 'app-cards';
   rows: Array<{ id: string; code?: string; title: string; subtitle?: string; status?: string }>;
+  /** The subtitle is this kind of field (D-202): money or a date, shown formatted. */
+  subtitleType?: 'currency' | 'date' | 'datetime';
+  subtitleLabel?: string;
 }
 
 export interface RecordPage extends Page<RecordRow> {

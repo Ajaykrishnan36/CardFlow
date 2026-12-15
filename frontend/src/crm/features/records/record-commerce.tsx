@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Banknote, CalendarClock, FileDown, FileOutput, GitBranch, IndianRupee, Percent, Sparkles, MapPin, Megaphone, Package, Pencil, Plus, Receipt, ShieldCheck, Tag, UserCheck, Users, Wrench, X } from 'lucide-react';
+import { Banknote, CalendarClock, Eye, FileDown, FileOutput, GitBranch, IndianRupee, Percent, Sparkles, MapPin, Megaphone, Package, Pencil, Plus, Receipt, ShieldCheck, Tag, UserCheck, Users, Wrench, X } from 'lucide-react';
 import { isApiError } from '@crm/api/client';
-import { businessApi, commerceApi, type BundleComponent, type PriceLineInput, type PriceResult } from '@crm/api/endpoints';
+import { businessApi, commerceApi, type BundleComponent, type PriceBookEntry, type PriceLineInput, type PriceResult } from '@crm/api/endpoints';
 import type { LookupTarget, LookupValue, ObjectKey, RecordRow } from '@crm/api/types';
 import { Alert, Badge, Card, CardHeader } from '@crm/components/ui/card';
 import { Button } from '@crm/components/ui/button';
@@ -207,6 +207,24 @@ export function DocumentLinesCard({ object, record }: { object: ObjectKey; recor
   const money = (n: number) => formatMoney(n, p?.currency);
   const printable = object === 'quotes' || object === 'sales_orders' || object === 'invoices';
   // The window is opened here, in the click, and filled once the business and customer are loaded.
+  const [viewHtml, setViewHtml] = useState<string | null>(null);
+  const docName = object === 'quotes' ? 'quotation' : object === 'sales_orders' ? 'order' : 'invoice';
+  // View: the same document as Print / PDF, shown here first (D-202).
+  const view = async () => {
+    if (!p) return;
+    setViewHtml('');
+    try {
+      const accountId = String(record.values.accountId ?? '');
+      const [business, account] = await Promise.all([
+        businessApi.profile(code),
+        accountId && scope.can('accounts', 'read') ? scope.api.get('accounts', accountId).then((r) => r.record).catch(() => null) : Promise.resolve(null)
+      ]);
+      setViewHtml(documentHtml({ object: object as PrintableObject, record, pricing: p, business, account }));
+    } catch (e) {
+      setViewHtml(null);
+      toast.error(firstError(e));
+    }
+  };
   const print = async () => {
     if (!p) return;
     const win = window.open('', '_blank');
@@ -237,6 +255,18 @@ export function DocumentLinesCard({ object, record }: { object: ObjectKey; recor
   const balance = record.values.balanceDue != null ? Number(record.values.balanceDue) : total;
   return (
     <Card className="mb-4 overflow-hidden">
+      <Dialog open={viewHtml !== null} onOpenChange={(o) => !o && setViewHtml(null)}>
+        <DialogContent className="top-[4vh] flex h-[92vh] max-w-4xl flex-col p-0">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-3 pr-14">
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-base font-semibold">{record.code} · {docName[0].toUpperCase() + docName.slice(1)}</DialogTitle>
+              <DialogDescription className="truncate text-[13px] text-muted-foreground">As the customer gets it</DialogDescription>
+            </div>
+            <Button size="sm" variant="outline" loading={printing} onClick={() => void print()}><FileDown /> Print / PDF</Button>
+          </div>
+          {viewHtml ? <iframe title={`${record.code} document`} srcDoc={viewHtml} className="min-h-0 w-full flex-1 bg-white" /> : <p className="p-6 text-sm text-muted-foreground">Preparing the document…</p>}
+        </DialogContent>
+      </Dialog>
       <PaymentPlanDialog
         open={planning}
         onOpenChange={setPlanning}
@@ -292,6 +322,11 @@ export function DocumentLinesCard({ object, record }: { object: ObjectKey; recor
         }
         actions={
           <span className="flex flex-wrap gap-1.5">
+            {printable && p && p.lines.length > 0 ? (
+              <Button size="sm" variant="outline" loading={viewHtml === ''} onClick={() => void view()}>
+                <Eye /> View
+              </Button>
+            ) : null}
             {printable && p && p.lines.length > 0 ? (
               <Button size="sm" variant="outline" loading={printing} onClick={() => void print()}>
                 <FileDown /> Print / PDF
@@ -614,6 +649,124 @@ function LinesEditor({ object, record, current, onClose, onSaved }: { object: Ob
 
 // ---------------------------------------------------------------- price book entries and bundles
 
+/** "4 Nov 2026" from "2026-11-04". */
+export function fmtDay(v?: string): string {
+  if (!v) return '';
+  const d = new Date(v.length <= 10 ? `${v}T00:00:00` : v);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function dayDiff(v: string): number {
+  const d = new Date(`${v.slice(0, 10)}T00:00:00`);
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  return Math.round((d.getTime() - t.getTime()) / 86_400_000);
+}
+
+/**
+ * A price book as a price list (D-202): every product with its MRP, the offer price, what the
+ * customer saves, the largest discount a salesperson may still give, and the dates it runs —
+ * full width on the page, so it reads like the dealer's own rate card.
+ */
+export function PriceBookTable({ record }: { record: RecordRow }) {
+  const scope = useRecordScope();
+  const code = codeOf(scope.prefix);
+  const qc = useQueryClient();
+  const api = commerceApi(code);
+  const key = ['price-entries', code, 'book', record.id];
+  const listQ = useQuery({ queryKey: key, queryFn: () => api.entries({ priceBookId: record.id }), enabled: Boolean(code) });
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState('');
+  const refresh = () => void qc.invalidateQueries({ queryKey: key });
+  const remove = useMutation({ mutationFn: (id: string) => api.deleteEntry(id), onSuccess: () => { toast.success('Price removed'); refresh(); }, onError: (e) => toast.error(firstError(e)) });
+  if (!code) return null;
+  const all = listQ.data?.data ?? [];
+  const rows = all.filter((e) => !q || `${e.item ?? ''} ${e.sku ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const canManage = listQ.data?.canManage ?? false;
+  const savings = all.filter((e) => e.listPrice > e.unitPrice).map((e) => ((e.listPrice - e.unitPrice) / e.listPrice) * 100);
+  const avg = savings.length ? savings.reduce((a, b) => a + b, 0) / savings.length : 0;
+  const ends = all.map((e) => e.validTo).filter(Boolean).sort()[0];
+  const bookActive = record.values.isActive !== false && String(record.values.status ?? 'active') !== 'inactive';
+  const when = (e: PriceBookEntry) => {
+    const from = dayDiff(e.validFrom);
+    const to = e.validTo ? dayDiff(e.validTo) : null;
+    if (!e.isActive) return { text: 'Switched off', tone: 'neutral' as const };
+    if (from > 0) return { text: `Starts in ${from} day${from === 1 ? '' : 's'}`, tone: 'primary' as const };
+    if (to !== null && to < 0) return { text: 'Ended', tone: 'danger' as const };
+    if (to !== null && to <= 14) return { text: `Ends in ${to} day${to === 1 ? '' : 's'}`, tone: 'warning' as const };
+    return { text: 'On now', tone: 'success' as const };
+  };
+  return (
+    <Card className="mb-4 overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[15px] font-semibold text-foreground"><Tag className="size-4 text-primary" aria-hidden /> Price list</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            Quotes that use this book get these prices instead of the catalog price.
+            {' '}{all.length} {all.length === 1 ? 'product' : 'products'}
+            {savings.length ? <> · customers save {avg.toFixed(0)}% on average</> : null}
+            {ends ? <> · runs until {fmtDay(ends)}</> : null}
+            {!bookActive ? <> · <span className="font-medium text-danger">this book is switched off</span></> : null}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {all.length > 6 ? <Input className="h-8 w-48 text-[13px]" placeholder="Find a product…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a product" /> : null}
+          {canManage ? <Button size="sm" onClick={() => setAdding(true)}><Plus /> Add a price</Button> : null}
+        </div>
+      </div>
+      {listQ.isLoading ? <Loading /> : all.length === 0 ? (
+        <Empty>This price book has no prices yet. Add the products and services it covers.</Empty>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-[13px]">
+            <thead className="bg-muted/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Product</th>
+                <th className="px-3 py-2 text-right font-medium">MRP</th>
+                <th className="px-3 py-2 text-right font-medium">Offer price</th>
+                <th className="px-3 py-2 text-right font-medium">Customer saves</th>
+                <th className="px-3 py-2 text-right font-medium" title="The most a salesperson can still take off this price on a quote">Max extra discount</th>
+                <th className="px-3 py-2 font-medium">Valid</th>
+                {canManage ? <th className="w-10" aria-label="Actions" /> : null}
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {rows.map((e) => {
+                const save = e.listPrice > e.unitPrice ? e.listPrice - e.unitPrice : 0;
+                const w = when(e);
+                return (
+                  <tr key={e.id} className="group hover:bg-muted/30">
+                    <td className="px-4 py-2.5">
+                      <Link to={recordHref(scope, 'catalog_items', e.itemId)} className="font-medium text-foreground hover:text-primary hover:underline">{e.item}</Link>
+                      {Number(e.minQuantity) > 1 ? <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">when buying {Number(e.minQuantity)}+</span> : null}
+                      {e.sku ? <span className="block font-mono text-[11px] text-muted-foreground">{e.sku}</span> : null}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{formatMoney(e.listPrice, e.currency)}</td>
+                    <td className="px-3 py-2.5 text-right text-[14px] font-semibold tabular-nums text-foreground">{formatMoney(e.unitPrice, e.currency)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {save > 0 ? (
+                        <span className="text-success">{formatMoney(save, e.currency)} <span className="text-xs">({((save / e.listPrice) * 100).toFixed(0)}% off)</span></span>
+                      ) : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{e.maxDiscountPercent ? `${Number(e.maxDiscountPercent)}%` : <span className="text-muted-foreground">No limit</span>}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="whitespace-nowrap">{fmtDay(e.validFrom)} – {e.validTo ? fmtDay(e.validTo) : 'no end date'}</span>
+                      <span className="block"><Badge tone={w.tone}>{w.text}</Badge></span>
+                    </td>
+                    {canManage ? <td className="pr-2"><RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => remove.mutate(e.id)} /></td> : null}
+                  </tr>
+                );
+              })}
+              {rows.length === 0 ? <tr><td colSpan={7} className="px-4 py-4 text-muted-foreground">No product matches “{q}”.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {adding ? <EntryDialog mode="book" record={record} baseCurrency={listQ.data?.base ?? 'INR'} onClose={() => setAdding(false)} onDone={refresh} /> : null}
+    </Card>
+  );
+}
+
 export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; record: RecordRow }) {
   const scope = useRecordScope();
   const code = codeOf(scope.prefix);
@@ -647,8 +800,8 @@ export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; reco
                 {mode === 'item' && e.bookFor ? <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">Only for {e.bookFor}</span> : null}
                 {mode === 'item' && e.bookDefault && !e.bookFor ? <span className="ml-1.5 rounded bg-primary-soft px-1.5 py-0.5 text-[11px] text-primary">Showroom price</span> : null}
                 <p className="text-xs text-muted-foreground">
-                  {Number(e.minQuantity) > 1 ? `From ${e.minQuantity} · ` : ''}from {e.validFrom}{e.validTo ? ` to ${e.validTo}` : ''}
-                  {e.maxDiscountPercent ? ` · max ${Number(e.maxDiscountPercent)}% off` : ''}{e.isActive ? '' : ' · inactive'}
+                  {Number(e.minQuantity) > 1 ? `When buying ${Number(e.minQuantity)}+ · ` : ''}{fmtDay(e.validFrom)} – {e.validTo ? fmtDay(e.validTo) : 'no end date'}
+                  {e.maxDiscountPercent ? ` · up to ${Number(e.maxDiscountPercent)}% extra off` : ''}{e.isActive ? '' : ' · inactive'}
                 </p>
               </div>
               <span className="text-right tabular-nums">
@@ -667,7 +820,7 @@ export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; reco
             {earlier.map((e) => (
               <li key={e.id} className="flex items-center gap-2 py-1.5 text-muted-foreground">
                 <Link to={recordHref(scope, 'price_books', e.priceBookId)} className="min-w-0 flex-1 truncate hover:underline">
-                  {e.priceBook}{e.bookFor ? ` · only for ${e.bookFor}` : ''} · from {e.validFrom}{e.validTo ? ` to ${e.validTo}` : ''}
+                  {e.priceBook}{e.bookFor ? ` · only for ${e.bookFor}` : ''} · {fmtDay(e.validFrom)} – {e.validTo ? fmtDay(e.validTo) : 'no end date'}
                 </Link>
                 <span className="tabular-nums line-through">{formatMoney(e.unitPrice, e.currency)}</span>
               </li>

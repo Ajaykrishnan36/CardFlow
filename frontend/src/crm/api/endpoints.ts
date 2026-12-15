@@ -1,4 +1,5 @@
 import { api, API_BASE, ApiError, ensureCsrf, IS_NATIVE, sessionToken } from './client';
+import { photoAsJpeg } from '@crm/lib/photo-jpeg';
 import { signInTenant } from '@crm/lib/tenant';
 import type {
   ApiKey, ApiKeysResponse, NotificationFilter, NotificationInbox, BulkResult, Campaign, CampaignRecipient, Favorite, FileInfo, FilterNode, ImportResult, MailboxesResponse,
@@ -509,6 +510,7 @@ export interface BulkQuery {
 
 /** multipart upload with the CSRF header (fetch; the JSON client can't send files). */
 async function uploadForm<T>(path: string, file: File, field?: string, docType?: string, method: 'POST' | 'PUT' = 'POST', extra?: { category?: string; cover?: boolean }): Promise<T> {
+  file = await photoAsJpeg(file);
   const fd = new FormData();
   fd.append('file', file);
   if (field) fd.append('field', field);
@@ -846,6 +848,7 @@ export const onboardingApi = {
 
 /** multipart upload that works in a browser (cookie + CSRF) and in the native shell (bearer). */
 async function uploadAny<T>(path: string, file: File): Promise<T> {
+  file = await photoAsJpeg(file);
   const fd = new FormData();
   fd.append('file', file);
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -1923,7 +1926,7 @@ export function waApi(code: string) {
     check: () => api<WaStatus>(`${base}/whatsapp/check`, { method: 'POST', body: {} }),
     disconnect: () => api<WaStatus>(`${base}/whatsapp/disconnect`, { method: 'POST', body: {} }),
     chat: (object: string, id: string) => api<WaChat>(`${base}/crm/${enc(object)}/${enc(id)}/whatsapp`),
-    send: (object: string, id: string, body: { text?: string; template?: string; language?: string; params?: string[]; quoteId?: string; productId?: string }) =>
+    send: (object: string, id: string, body: { text?: string; template?: string; language?: string; params?: string[]; quoteId?: string; productId?: string; productIds?: string[] }) =>
       api<{ id: string }>(`${base}/crm/${enc(object)}/${enc(id)}/whatsapp`, { method: 'POST', body }),
     mediaUrl: (id: string) => `${API_BASE}${base}/whatsapp/media/${enc(id)}`
   };

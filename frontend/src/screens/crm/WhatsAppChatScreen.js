@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Modal, Linking, Platform, KeyboardAvoidingView } from 'react-native';
-import { ArrowLeft, Send, Package, FileText, Check, CheckCheck, Clock, AlertTriangle, Paperclip, X, Lock } from 'lucide-react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Modal, Linking, Platform, KeyboardAvoidingView, Image, useWindowDimensions } from 'react-native';
+import { ArrowLeft, Send, Package, FileText, Check, CheckCheck, Clock, AlertTriangle, Paperclip, X, Lock, Search } from 'lucide-react';
+import { IS_NATIVE, sessionToken } from '@crm/api/client';
+import { AuthImage } from '../../components/AuthImage';
+import { useCovers } from './ProductViews';
+import { money } from './ui';
 import { colors, spacing, radii } from '../../theme';
 import { useCrm } from '../../context/CrmContext';
 import { waApi } from '@crm/api/endpoints';
@@ -39,6 +43,92 @@ function PickSheet({ title, rows, onPick, onClose }) {
               </TouchableOpacity>
             ))}
           </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** A photo in the chat: in the browser by its address; in the app shell fetched with the device's token. */
+function WaPhoto({ url, onPress }) {
+  const [src, setSrc] = useState(IS_NATIVE ? '' : url);
+  useEffect(() => {
+    if (!IS_NATIVE) return undefined;
+    let live = true;
+    let made = '';
+    fetch(url, { headers: { Authorization: `Bearer ${sessionToken()}`, 'X-Session-Transport': 'bearer' } })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => { made = URL.createObjectURL(b); if (live) setSrc(made); })
+      .catch(() => {});
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [url]);
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.9} style={styles.photoWrap}>
+      {src ? <Image source={{ uri: src }} style={styles.photo} resizeMode="cover" /> : <View style={[styles.photo, { backgroundColor: '#E2E8F0' }]} />}
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * Pick products to send (D-202): a two-column grid of photo cards with name and price; tap to
+ * select up to 10, then send them together.
+ */
+function ProductSheet({ windowOpen, busy, onClose, onSend }) {
+  const { activeCode } = useCrm();
+  const { height } = useWindowDimensions();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState(null);
+  const [picked, setPicked] = useState([]);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      crmApi.list(activeCode, 'catalog_items', { limit: 60, ...(q ? { q } : {}) })
+        .then((r) => live && setRows((r.data || []).filter((p) => String(p.values?.status || 'active') !== 'inactive')))
+        .catch(() => live && setRows([]));
+    }, q ? 250 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [activeCode, q]);
+  const covers = useCovers('catalog_items', rows || []);
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 10 ? p : [...p, id]));
+  return (
+    <Modal transparent animationType="slide" visible onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <TouchableOpacity style={{ flex: 1, minHeight: 40 }} activeOpacity={1} onPress={onClose} />
+        <View style={[styles.sheet, { maxHeight: height * 0.9, paddingBottom: 0 }]}>
+          <View style={styles.sheetHead}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={styles.sheetTitle}>Send products</Text>
+              <Text style={styles.sheetSub}>
+                {windowOpen ? 'Each goes as its photo with name and price.' : 'Names and prices go now; the photos follow when the customer replies.'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={onClose} accessibilityLabel="Close"><X size={20} color={colors.textSecondary} /></TouchableOpacity>
+          </View>
+          <View style={styles.searchBox}>
+            <Search size={16} color={colors.textMuted} />
+            <TextInput style={styles.searchInput} value={q} onChangeText={setQ} placeholder="Search products" placeholderTextColor={colors.textMuted} />
+          </View>
+          <ScrollView contentContainerStyle={styles.grid}>
+            {!rows ? <Text style={styles.muted}>Loading…</Text> : rows.length === 0 ? <Text style={styles.muted}>No products{q ? ` match “${q}”` : ' yet'}.</Text> : rows.map((p) => {
+              const on = picked.includes(p.id);
+              const price = Number(p.values?.unitPrice || 0);
+              return (
+                <TouchableOpacity key={p.id} style={[styles.card, on && styles.cardOn]} activeOpacity={0.85} onPress={() => toggle(p.id)} accessibilityState={{ selected: on }}>
+                  <AuthImage fileId={covers[p.id]} style={styles.cardPhoto} art={covers[p.id] === undefined ? undefined : { name: p.title, category: p.values?.category, label: false }} />
+                  <View style={[styles.tick, on && styles.tickOn]}>{on ? <Check size={13} color="#FFFFFF" /> : null}</View>
+                  <Text style={styles.cardName} numberOfLines={2}>{p.title}</Text>
+                  <Text style={styles.cardPrice}>{price > 0 ? money(price) : 'No price'}</Text>
+                  {covers[p.id] === '' ? <Text style={styles.cardNote}>No photo · goes as text</Text> : null}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+          <View style={styles.sheetFoot}>
+            <Text style={styles.footText}>{picked.length ? `${picked.length} selected` : 'Tap to select (up to 10)'}</Text>
+            <TouchableOpacity style={[styles.sendBtn, (!picked.length || busy) && { opacity: 0.5 }]} disabled={!picked.length || busy} onPress={() => onSend(picked)}>
+              <Send size={16} color="#FFFFFF" /><Text style={styles.sendBtnText}>Send{picked.length ? ` ${picked.length}` : ''}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </Modal>
@@ -100,8 +190,7 @@ export function WhatsAppChatScreen({ object, id, onBack, onOpenSettings }) {
     setPicker({ kind, rows: null });
     try {
       let rows = [];
-      if (kind === 'product') rows = (await crmApi.list(activeCode, 'catalog_items', { limit: 50 })).data || [];
-      else {
+      {
         const field = { accounts: 'accountId', contacts: 'contactId', opportunities: 'opportunityId' }[object];
         const filter = field ? JSON.stringify({ op: 'and', filters: [{ field, op: 'eq', value: id }] }) : undefined;
         rows = (await crmApi.list(activeCode, 'quotes', { limit: 30, filter })).data || [];
@@ -141,7 +230,9 @@ export function WhatsAppChatScreen({ object, id, onBack, onOpenSettings }) {
             {chat.messages.map((m) => (
               <View key={m.id} style={[styles.row, m.direction === 'out' ? styles.rowOut : styles.rowIn]}>
                 <View style={[styles.bubble, m.direction === 'out' ? styles.out : styles.in]}>
-                  {m.hasMedia ? (
+                  {m.hasMedia && m.kind === 'image' ? (
+                    <WaPhoto url={api.mediaUrl(m.id)} onPress={() => Linking.openURL(api.mediaUrl(m.id))} />
+                  ) : m.hasMedia ? (
                     <TouchableOpacity onPress={() => Linking.openURL(api.mediaUrl(m.id))} style={styles.media}>
                       {m.kind === 'document' ? <FileText size={14} color="#0369A1" /> : <Paperclip size={14} color="#0369A1" />}
                       <Text style={styles.mediaText} numberOfLines={1}>{m.mediaName || m.kind}</Text>
@@ -172,7 +263,7 @@ export function WhatsAppChatScreen({ object, id, onBack, onOpenSettings }) {
               </Text>
               <View style={styles.quick}>
                 {can('catalog_items', 'read') ? (
-                  <TouchableOpacity style={styles.chip} onPress={() => openPicker('product')}><Package size={14} color={colors.primary} /><Text style={styles.chipText}>Product</Text></TouchableOpacity>
+                  <TouchableOpacity style={styles.chip} onPress={() => setPicker({ kind: 'product' })}><Package size={14} color={colors.primary} /><Text style={styles.chipText}>Products</Text></TouchableOpacity>
                 ) : null}
                 {object === 'quotes' ? (
                   <TouchableOpacity style={styles.chip} onPress={() => send({ quoteId: id })} disabled={busy}><FileText size={14} color={colors.primary} /><Text style={styles.chipText}>Send this quote</Text></TouchableOpacity>
@@ -195,9 +286,12 @@ export function WhatsAppChatScreen({ object, id, onBack, onOpenSettings }) {
           )}
         </>
       )}
-      {picker ? (
-        <PickSheet title={picker.kind === 'product' ? 'Send product details' : 'Send a quote'} rows={picker.rows} onClose={() => setPicker(null)}
-          onPick={(r) => { setPicker(null); send(picker.kind === 'product' ? { productId: r.id } : { quoteId: r.id }); }} />
+      {picker?.kind === 'product' ? (
+        <ProductSheet windowOpen={Boolean(chat?.windowOpen)} busy={busy} onClose={() => setPicker(null)}
+          onSend={(ids) => { setPicker(null); send(ids.length === 1 ? { productId: ids[0] } : { productIds: ids }); }} />
+      ) : picker ? (
+        <PickSheet title="Send a quote" rows={picker.rows} onClose={() => setPicker(null)}
+          onPick={(r) => { setPicker(null); send({ quoteId: r.id }); }} />
       ) : null}
     </KeyboardAvoidingView>
   );
@@ -281,5 +375,23 @@ const styles = StyleSheet.create({
   choiceText: { fontSize: 12.5, color: colors.textSecondary, marginTop: 3 },
   choiceTextOn: { fontSize: 12.5, color: colors.textPrimary, marginTop: 3 },
   cancel: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
-  cancelText: { fontSize: 14, fontWeight: '700', color: colors.textSecondary }
+  cancelText: { fontSize: 14, fontWeight: '700', color: colors.textSecondary },
+  photoWrap: { marginHorizontal: -4, marginTop: -1, marginBottom: 5, borderRadius: 9, overflow: 'hidden' },
+  photo: { width: 230, maxWidth: '100%', height: 172 },
+  sheetSub: { fontSize: 12.5, color: colors.textSecondary, marginTop: 2 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: spacing.md, marginTop: spacing.sm, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: colors.bgMuted },
+  searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', padding: spacing.sm, gap: 10, justifyContent: 'space-between' },
+  card: { width: '48%', borderRadius: 14, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.bgCard, overflow: 'hidden', paddingBottom: 8 },
+  cardOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  cardPhoto: { width: '100%', aspectRatio: 4 / 3 },
+  tick: { position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(0,0,0,0.25)', alignItems: 'center', justifyContent: 'center' },
+  tickOn: { backgroundColor: colors.primary },
+  cardName: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, paddingHorizontal: 8, marginTop: 6, minHeight: 34 },
+  cardPrice: { fontSize: 14, fontWeight: '800', color: colors.textPrimary, paddingHorizontal: 8, marginTop: 2 },
+  cardNote: { fontSize: 10.5, color: colors.textMuted, paddingHorizontal: 8, marginTop: 2 },
+  sheetFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingBottom: Platform.OS === 'web' ? 'max(12px, env(safe-area-inset-bottom))' : 12 },
+  footText: { fontSize: 13, color: colors.textSecondary },
+  sendBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: 22, paddingHorizontal: 18, height: 44 },
+  sendBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 }
 });

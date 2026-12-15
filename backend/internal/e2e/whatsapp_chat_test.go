@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -217,6 +218,19 @@ func TestWhatsAppChat(t *testing.T) {
 	}
 	mustRefuse(t, "unapproved template", call(t, "POST", a+"/crm/leads/"+lead+"/whatsapp", bossA, map[string]any{"template": "draft_one"}), "template")
 
+	// Several products before the customer writes (D-202): the list goes through the template now,
+	// and the photos wait for the reply.
+	glamour := create(t, bossA, wsA, "catalog_items", map[string]any{"name": "Glamour 125", "unitPrice": 86500})
+	uploadFile(t, bossA, a+"/crm/catalog_items/"+glamour+"/files", "glamour.png", "image/png", testPNG(60, 40, color.RGBA{220, 180, 20, 255}), map[string]string{"field": "photos"})
+	helmet := create(t, bossA, wsA, "catalog_items", map[string]any{"name": "ISI Helmet", "unitPrice": 1200})
+	want(t, call(t, "POST", a+"/crm/leads/"+lead+"/whatsapp", bossA, map[string]any{"productIds": []string{glamour, helmet}}), 201, "send two products before the customer writes")
+	if m := fmt.Sprint(fake.last()["template"]); !strings.Contains(m, "1. Glamour 125 - Rs. 86,500.00") || !strings.Contains(m, "2. ISI Helmet") || !strings.Contains(m, "send you the photos") {
+		t.Fatalf("the product list through the template, photos promised: %v", m)
+	}
+	fake.mu.Lock()
+	sentBefore := len(fake.sent)
+	fake.mu.Unlock()
+
 	// The reply: unsigned is refused; signed lands on A's lead only, once.
 	in := waValue("111000111", []any{map[string]any{"from": "917094310122", "id": "wamid.in1", "timestamp": nowTS(), "type": "text", "text": map[string]any{"body": "Yes, send the quote"}}}, nil)
 	if s := waHook(t, secret, in, false); s != 401 {
@@ -230,10 +244,31 @@ func TestWhatsAppChat(t *testing.T) {
 			t.Fatalf("signed webhook: %d", s)
 		}
 	}
+	// The reply opens the chat: the waiting photo goes by itself, once (the helmet has no photo).
+	var photos []map[string]any
+	for i := 0; i < 50; i++ {
+		fake.mu.Lock()
+		photos = photos[:0]
+		for _, m := range fake.sent[sentBefore:] {
+			photos = append(photos, m)
+		}
+		fake.mu.Unlock()
+		if len(photos) >= 1 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	fake.mu.Lock()
+	after := append([]map[string]any(nil), fake.sent[sentBefore:]...)
+	fake.mu.Unlock()
+	if len(after) != 1 || after[0]["type"] != "image" || !strings.Contains(fmt.Sprint(after[0]["image"]), "Glamour 125") {
+		t.Fatalf("one photo with its caption after the reply: %v", after)
+	}
 	c = chat(bossA, a, "leads", lead)
 	msgs := c.list("messages")
-	if len(msgs) != 3 || msgs[2].(map[string]any)["body"] != "Yes, send the quote" || msgs[2].(map[string]any)["direction"] != "in" {
-		t.Fatalf("template then one reply (no duplicate): %s", c.Raw)
+	if len(msgs) != 5 || msgs[3].(map[string]any)["body"] != "Yes, send the quote" || msgs[3].(map[string]any)["direction"] != "in" || msgs[4].(map[string]any)["kind"] != "image" {
+		t.Fatalf("templates, one reply (no duplicate), then the photo: %s", c.Raw)
 	}
 	if len(chat(bossB, b, "leads", leadB).list("messages")) != 0 {
 		t.Fatal("business B never sees A's chat with the same number")
@@ -241,6 +276,9 @@ func TestWhatsAppChat(t *testing.T) {
 
 	// Inside the 24 hours: free text, then the quote as a PDF.
 	want(t, call(t, "POST", a+"/crm/leads/"+lead+"/whatsapp", bossA, map[string]any{"text": "Sure, sending now"}), 201, "free text in the window")
+	fake.mu.Lock()
+	sureID := fmt.Sprintf("wamid.out%d", fake.n)
+	fake.mu.Unlock()
 	acc := create(t, bossA, wsA, "accounts", map[string]any{"name": "Rajalakshmi"})
 	bike := create(t, bossA, wsA, "catalog_items", map[string]any{"name": "Splendor Plus", "unitPrice": 75000})
 	q := create(t, bossA, wsA, "quotes", map[string]any{"name": "Splendor quote", "accountId": acc, "status": "draft"})
@@ -261,8 +299,8 @@ func TestWhatsAppChat(t *testing.T) {
 	}
 
 	// Ticks move forward; a later "delivered" never undoes "read".
-	waHook(t, secret, waValue("111000111", nil, []any{map[string]any{"id": "wamid.out3", "status": "read", "recipient_id": "917094310122"}}), true)
-	waHook(t, secret, waValue("111000111", nil, []any{map[string]any{"id": "wamid.out3", "status": "delivered", "recipient_id": "917094310122"}}), true)
+	waHook(t, secret, waValue("111000111", nil, []any{map[string]any{"id": sureID, "status": "read", "recipient_id": "917094310122"}}), true)
+	waHook(t, secret, waValue("111000111", nil, []any{map[string]any{"id": sureID, "status": "delivered", "recipient_id": "917094310122"}}), true)
 	for _, m := range chat(bossA, a, "leads", lead).list("messages") {
 		if x := m.(map[string]any); x["body"] == "Sure, sending now" && x["status"] != "read" {
 			t.Fatalf("read stays read: %v", x)

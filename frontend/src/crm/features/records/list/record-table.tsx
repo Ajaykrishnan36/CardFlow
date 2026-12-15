@@ -17,7 +17,7 @@ import { recordHref, useRecordScope, type RecordScope } from '../record-scope';
 
 import { productArt } from '@crm/lib/product-art';
 
-const COVER_LISTS = new Set(['catalog_items', 'catalog_entries', 'vehicle_stock', 'salon_products', 'property_units']);
+export const COVER_LISTS = new Set(['catalog_items', 'catalog_entries', 'vehicle_stock', 'salon_products', 'property_units']);
 
 export function rowHref(scope: RecordScope, object: ObjectKey, r: RecordRow): string {
   if (scope.audience === 'owner' && r.workspace && !r.workspace.isPlatform) {

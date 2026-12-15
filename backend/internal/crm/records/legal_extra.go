@@ -226,11 +226,12 @@ func (h *Handler) clientLang(ctx context.Context, ws uuid.UUID, row *Row) string
 }
 
 var tamil = map[string]string{
-	"docs":     "உங்கள் வழக்கு \"%s\" தொடர்பாக, கீழ்க்கண்ட ஆவணங்களைப் பகிரவும்:\n- ",
-	"quote":    "%s வழங்கும் மதிப்பீடு %s — மொத்தம் %s",
-	"replyPDF": ". PDF பெற இந்தச் செய்திக்குப் பதிலளிக்கவும்.",
-	"price":    "விலை",
-	"code":     "குறியீடு",
+	"docs":        "உங்கள் வழக்கு \"%s\" தொடர்பாக, கீழ்க்கண்ட ஆவணங்களைப் பகிரவும்:\n- ",
+	"quote":       "%s வழங்கும் மதிப்பீடு %s — மொத்தம் %s",
+	"replyPDF":    ". PDF பெற இந்தச் செய்திக்குப் பதிலளிக்கவும்.",
+	"replyPhotos": "படங்களைப் பெற இந்தச் செய்திக்குப் பதிலளிக்கவும்.",
+	"price":       "விலை",
+	"code":        "குறியீடு",
 }
 
 // ---- DPDP: breach log and notice before erasure ----

@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Check, CheckCheck, Clock, FileText, Lock, MessageCircle, Package, Paperclip, Send, TriangleAlert } from 'lucide-react';
+import { Check, CheckCheck, Clock, FileText, Lock, MessageCircle, Package, Paperclip, Search, Send, TriangleAlert } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@crm/components/ui/menu';
+import { formatMoney } from '@crm/lib/money';
+import { productArt } from '@crm/lib/product-art';
+import { cn } from '@crm/lib/utils';
 import { api } from '@crm/api/client';
 import { isApiError } from '@crm/api/client';
 import { waApi, type WaMessage } from '@crm/api/endpoints';
@@ -56,18 +60,13 @@ export function WhatsAppChatCard({ object, id, recordTitle }: { object: string; 
     enabled: Boolean(code) && object !== 'quotes' && Boolean(chat.data?.connected) && scope.can('quotes', 'read'),
     queryFn: () => api<{ data: Array<{ id: string; code: string; title: string }> }>(`/w/${encodeURIComponent(code)}/crm/quotes?limit=20${filter ? `&filter=${encodeURIComponent(filter)}` : ''}`)
   });
-  const [productId, setProductId] = useState('');
-  const products = useQuery({
-    queryKey: ['wa-products', code],
-    enabled: Boolean(code) && Boolean(chat.data?.connected) && scope.can('catalog_items', 'read'),
-    queryFn: () => api<{ data: Array<{ id: string; code: string; title: string }> }>(`/w/${encodeURIComponent(code)}/crm/catalog_items?limit=50`)
-  });
+  const [picking, setPicking] = useState(false);
   const send = useMutation({
     mutationFn: (body: Parameters<ReturnType<typeof waApi>['send']>[2]) => waApi(code).send(object, id, body),
     onSuccess: () => {
       setText('');
       setQuoteId('');
-      setProductId('');
+      setPicking(false);
       void qc.invalidateQueries({ queryKey: key });
     },
     onError: (e) => {
@@ -108,7 +107,11 @@ export function WhatsAppChatCard({ object, id, recordTitle }: { object: string; 
             {d.messages.map((m) => (
               <div key={m.id} className={m.direction === 'out' ? 'flex justify-end' : 'flex justify-start'}>
                 <div className={`max-w-[85%] rounded-xl px-3 py-2 text-[13px] shadow-sm ${m.direction === 'out' ? 'bg-[#d9fdd3] text-slate-900' : 'bg-white text-slate-900'}`}>
-                  {m.hasMedia ? (
+                  {m.hasMedia && m.kind === 'image' ? (
+                    <a href={waApi(code).mediaUrl(m.id)} target="_blank" rel="noreferrer" className="-mx-1 -mt-0.5 mb-1 block overflow-hidden rounded-lg">
+                      <img src={waApi(code).mediaUrl(m.id)} alt={m.mediaName || 'Photo'} loading="lazy" className="max-h-64 w-full object-cover" />
+                    </a>
+                  ) : m.hasMedia ? (
                     <a className="mb-1 flex items-center gap-1.5 font-medium text-sky-700 underline" href={waApi(code).mediaUrl(m.id)} target="_blank" rel="noreferrer">
                       {m.kind === 'document' ? <FileText className="size-3.5" /> : <Paperclip className="size-3.5" />} {m.mediaName || m.kind}
                     </a>
@@ -140,13 +143,7 @@ export function WhatsAppChatCard({ object, id, recordTitle }: { object: string; 
                 <Button size="sm" aria-label="Send" disabled={!text.trim() || send.isPending} onClick={() => send.mutate({ text })}><Send /></Button>
               </div>
               {scope.can('catalog_items', 'read') ? (
-                <div className="flex gap-2">
-                  <Select aria-label="Product to send" className="flex-1" value={productId} onChange={(e) => setProductId(e.target.value)}>
-                    <option value="">Send product details…</option>
-                    {(products.data?.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                  </Select>
-                  <Button size="sm" variant="outline" disabled={!productId || send.isPending} onClick={() => send.mutate({ productId })}><Package /> Send</Button>
-                </div>
+                <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => setPicking(true)}><Package /> Send products with photos…</Button>
               ) : null}
               {object === 'quotes' ? (
                 <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ quoteId: id })}><FileText /> Send this quote</Button>
@@ -191,6 +188,92 @@ export function WhatsAppChatCard({ object, id, recordTitle }: { object: string; 
           ) : null}
         </>
       )}
+      {picking ? (
+        <ProductPicker code={code} windowOpen={Boolean(d?.windowOpen)} busy={send.isPending} onClose={() => setPicking(false)}
+          onSend={(ids) => send.mutate(ids.length === 1 ? { productId: ids[0] } : { productIds: ids })} />
+      ) : null}
     </Card>
+  );
+}
+
+interface PickProduct { id: string; code: string; title: string; values?: Record<string, unknown> }
+
+/**
+ * Pick products to send on WhatsApp (D-202): photo cards with name and price, several at once.
+ * Inside the 24 hours each goes as its photo with name and price; outside them the list goes now
+ * and the photos follow when the customer replies.
+ */
+function ProductPicker({ code, windowOpen, busy, onClose, onSend }: { code: string; windowOpen: boolean; busy: boolean; onClose: () => void; onSend: (ids: string[]) => void }) {
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const products = useQuery({
+    queryKey: ['wa-products', code, q],
+    queryFn: () => api<{ data: PickProduct[] }>(`/w/${encodeURIComponent(code)}/crm/catalog_items?limit=60${q ? `&q=${encodeURIComponent(q)}` : ''}`)
+  });
+  const rows = (products.data?.data ?? []).filter((p) => String(p.values?.status ?? 'active') !== 'inactive');
+  const ids = rows.map((p) => p.id);
+  const covers = useQuery({
+    queryKey: ['covers', `/w/${code}`, 'catalog_items', ids.join(',')],
+    enabled: ids.length > 0,
+    staleTime: 60_000,
+    queryFn: () => api<{ data: Record<string, string>; thumbs?: Record<string, string> }>(`/w/${encodeURIComponent(code)}/mobile/covers?object=catalog_items&ids=${ids.join(',')}`)
+  });
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 10 ? p : [...p, id]));
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="top-[6vh] flex max-h-[88vh] max-w-3xl flex-col p-0">
+        <div className="border-b px-5 py-4 pr-12">
+          <DialogTitle className="text-base font-semibold">Send products on WhatsApp</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[13px] text-muted-foreground">
+            {windowOpen
+              ? 'Pick up to 10. Each goes as its photo with the name and price — WhatsApp shows them together as an album.'
+              : 'Pick up to 10. The customer hasn’t written in 24 hours, so the names and prices go now through your template; the photos are sent the moment they reply.'}
+          </DialogDescription>
+          <div className="relative mt-3">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" aria-label="Search products"
+              className="h-9 w-full rounded-md border border-border bg-background pl-8 pr-3 text-sm" />
+          </div>
+        </div>
+        <div className="crm-scroll min-h-0 flex-1 overflow-y-auto p-4">
+          {products.isLoading ? <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p> : rows.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">No products{q ? ` match “${q}”` : ' yet'}.</p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {rows.map((p) => {
+                const on = picked.includes(p.id);
+                const img = covers.data?.thumbs?.[p.id];
+                const price = Number(p.values?.unitPrice ?? 0);
+                return (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => toggle(p.id)} aria-pressed={on}
+                      className={cn('group relative block w-full overflow-hidden rounded-xl border bg-card text-left transition-shadow hover:shadow-md', on && 'ring-2 ring-primary')}>
+                      <div className="aspect-[4/3] bg-muted">
+                        <img src={img || productArt({ name: p.title, category: String(p.values?.category ?? ''), label: false })} alt="" loading="lazy" className="size-full object-cover" />
+                      </div>
+                      <span className={cn('absolute right-2 top-2 grid size-6 place-items-center rounded-full border-2 border-white shadow', on ? 'bg-primary text-primary-foreground' : 'bg-black/25')}>
+                        {on ? <Check className="size-3.5" /> : null}
+                      </span>
+                      {!img && covers.data ? <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white">No photo · goes as text</span> : null}
+                      <div className="p-2.5">
+                        <p className="line-clamp-2 min-h-[2.25rem] text-[13px] font-semibold leading-[1.125rem]">{p.title}</p>
+                        <p className="mt-1 text-[14px] font-bold tabular-nums">{price > 0 ? formatMoney(price) : <span className="text-xs font-normal text-muted-foreground">No price</span>}</p>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t px-5 py-3">
+          <p className="text-[13px] text-muted-foreground">{picked.length ? `${picked.length} selected${picked.length >= 10 ? ' (the most at once)' : ''}` : 'Tap products to select them'}</p>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+            <Button size="sm" disabled={!picked.length || busy} loading={busy} onClick={() => onSend(picked)}><Send /> Send {picked.length || ''} {picked.length === 1 ? 'product' : 'products'}</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

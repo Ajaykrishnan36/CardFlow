@@ -1,5 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, StyleSheet } from 'react-native';
+import React, { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TextInput, StyleSheet, Modal, TouchableOpacity, Platform } from 'react-native';
+import { ArrowLeft, FileText, Printer } from 'lucide-react';
+import { businessApi } from '@crm/api/endpoints';
+import { documentHtml } from '@crm/features/records/print-document';
 import { colors, spacing, radii } from '../../theme';
 import { Button } from '../../components/Button';
 import { useCrm } from '../../context/CrmContext';
@@ -192,12 +195,14 @@ const LINE_OBJECTS = ['quotes', 'sales_orders', 'invoices', 'work_orders', 'cont
 function DocumentLines({ object, record, onOpenRecord }) {
   const { activeCode, can } = useCrm();
   const [doc, setDoc] = useState(null);
+  const [viewing, setViewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     crmApi.documentLines(activeCode, object, record.id).then(setDoc).catch(() => setDoc(null));
   }, [activeCode, object, record.id, record.version]);
-  if (!doc || !doc.pricing?.lines?.length) return null;
+  const printable = object === 'quotes' || object === 'sales_orders' || object === 'invoices';
+  if (!doc || (!doc.pricing?.lines?.length && !(printable && doc.pricing))) return null;
   const p = doc.pricing;
   const status = String(record.values?.status || '');
   const approval = String(record.values?.approvalStatus || '');
@@ -225,6 +230,14 @@ function DocumentLines({ object, record, onOpenRecord }) {
     <View>
       <SectionTitle>Items and pricing</SectionTitle>
       <Panel style={{ padding: spacing.md }}>
+        {printable ? (
+          <TouchableOpacity style={styles.viewDoc} onPress={() => setViewing(true)} accessibilityRole="button">
+            <FileText size={18} color={colors.primary} />
+            <Text style={styles.viewDocText}>View {DOC_NAME[object]}</Text>
+            <Text style={styles.viewDocHint}>as the customer gets it</Text>
+          </TouchableOpacity>
+        ) : null}
+        {!p.lines.length ? <Text style={styles.muted}>No items on this {DOC_NAME[object]} yet.</Text> : null}
         {p.lines.map((l, i) => (
           <View key={i} style={[styles.rowBetween, { marginBottom: 6, paddingLeft: l.bundleOf != null ? spacing.md : 0 }]}>
             <Text style={[styles.muted, { flex: 1, marginTop: 0, color: colors.textPrimary }]} numberOfLines={2}>{l.quantity} × {l.name}</Text>
@@ -244,7 +257,65 @@ function DocumentLines({ object, record, onOpenRecord }) {
           </View>
         ) : null}
       </Panel>
+      {viewing ? <DocumentViewer object={object} record={record} pricing={p} onClose={() => setViewing(false)} /> : null}
     </View>
+  );
+}
+
+const DOC_NAME = { quotes: 'quotation', sales_orders: 'order', invoices: 'invoice' };
+
+/**
+ * The quote, order or invoice on the phone (D-202): the same document the desktop prints —
+ * business and customer, every line with its tax, the totals — full screen, with Print / Save
+ * as PDF from the phone's own print sheet.
+ */
+function DocumentViewer({ object, record, pricing, onClose }) {
+  const { activeCode, can } = useCrm();
+  const [html, setHtml] = useState('');
+  const [error, setError] = useState('');
+  const frame = useRef(null);
+  useEffect(() => {
+    let live = true;
+    const accountId = String(record.values?.accountId || '');
+    Promise.all([
+      businessApi.profile(activeCode),
+      accountId && can('accounts', 'read') ? crmApi.get(activeCode, 'accounts', accountId).then((r) => r.record).catch(() => null) : Promise.resolve(null)
+    ])
+      .then(([business, account]) => live && setHtml(documentHtml({ object, record, pricing, business, account })))
+      .catch((e) => live && setError(errorText(e)));
+    return () => { live = false; };
+  }, [activeCode, object, record, pricing, can]);
+  const print = () => {
+    const w = frame.current?.contentWindow;
+    if (w) {
+      w.focus();
+      w.print();
+    }
+  };
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <View style={styles.viewer}>
+        <View style={styles.viewerHead}>
+          <TouchableOpacity onPress={onClose} style={styles.viewerBack} accessibilityLabel="Back"><ArrowLeft size={20} color={colors.textPrimary} /></TouchableOpacity>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.viewerTitle} numberOfLines={1}>{record.code} · {DOC_NAME[object][0].toUpperCase() + DOC_NAME[object].slice(1)}</Text>
+            <Text style={styles.viewerSub} numberOfLines={1}>{record.title}</Text>
+          </View>
+          {Platform.OS === 'web' && html ? (
+            <TouchableOpacity onPress={print} style={styles.viewerPrint} accessibilityLabel="Print or save as PDF">
+              <Printer size={16} color="#FFFFFF" /><Text style={styles.viewerPrintText}>PDF</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        {error ? <Text style={[styles.error, { padding: spacing.md }]}>{error}</Text> : !html ? (
+          <Text style={[styles.muted, { padding: spacing.lg, textAlign: 'center' }]}>Preparing the document…</Text>
+        ) : Platform.OS === 'web' ? (
+          createElement('iframe', { ref: frame, srcDoc: html, title: `${record.code} document`, style: { flex: 1, width: '100%', border: 0, background: '#FFFFFF' } })
+        ) : (
+          <Text style={[styles.muted, { padding: spacing.lg }]}>Open this on the web to view the document.</Text>
+        )}
+      </View>
+    </Modal>
   );
 }
 
@@ -329,6 +400,16 @@ export function EnterprisePanels({ object, record, onChanged, onOpenRecord }) {
 }
 
 const styles = StyleSheet.create({
+  viewDoc: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, marginBottom: spacing.md, borderRadius: radii.card, backgroundColor: colors.primaryLight, flexWrap: 'wrap' },
+  viewDocText: { fontSize: 15, fontWeight: '800', color: colors.primary },
+  viewDocHint: { fontSize: 12, color: colors.textSecondary },
+  viewer: { flex: 1, backgroundColor: colors.bgMuted },
+  viewerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.sm, paddingBottom: 10, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  viewerBack: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  viewerTitle: { fontSize: 15, fontWeight: '800', color: colors.textPrimary },
+  viewerSub: { fontSize: 12, color: colors.textSecondary },
+  viewerPrint: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: 20, paddingHorizontal: 14, height: 38 },
+  viewerPrintText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
   figures: { flexDirection: 'row', gap: spacing.md },
   figureLabel: { fontSize: 12, color: colors.textSecondary },
   figureValue: { fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginTop: 2 },

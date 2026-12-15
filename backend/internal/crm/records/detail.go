@@ -27,6 +27,9 @@ type RelatedList struct {
 	Label  string       `json:"label"`
 	Object string       `json:"object"`
 	Rows   []RelatedRow `json:"rows"`
+	// What the rows' subtitle is (D-202): a currency or date field, so the page can format it.
+	SubtitleType  string `json:"subtitleType,omitempty"`
+	SubtitleLabel string `json:"subtitleLabel,omitempty"`
 }
 
 type Conversion struct {

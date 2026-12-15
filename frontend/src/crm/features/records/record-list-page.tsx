@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, Download, Ellipsis, LayoutTemplate, ListOrdered, Plus, RefreshCw, RotateCcw, Save, ShieldCheck, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Ellipsis, LayoutGrid, LayoutTemplate, List as ListIcon, ListOrdered, Plus, RefreshCw, RotateCcw, Save, ShieldCheck, Upload } from 'lucide-react';
 import { isApiError } from '@crm/api/client';
 import { type BulkQuery } from '@crm/api/endpoints';
 import type { FieldDef, ObjectKey, ObjectMeta, RecordListParams, RecordRow } from '@crm/api/types';
@@ -29,7 +29,8 @@ import { ALL_VIEW, BIN_VIEW, ViewDialog, ViewsBar } from './list/views-bar';
 import { ColumnsButton, DensityButton, FilterButton, SortButton } from './list/list-controls';
 import { cleanFilter, countConditions, withCondition } from './list/filter-utils';
 import { listPreset } from '../../../navigation/presets';
-import { RecordTable, rowHref, WorkspaceChip } from './list/record-table';
+import { COVER_LISTS, RecordTable, rowHref, WorkspaceChip } from './list/record-table';
+import { RecordGrid } from './list/record-grid';
 import { KanbanBoard } from './list/kanban-board';
 import { CalendarView } from './list/calendar-view';
 import { BinRetentionNote } from './list/bin-retention';
@@ -67,6 +68,22 @@ function RecordListView({ object }: { object: ObjectKey }) {
   useDocumentTitle(meta?.labelPlural ?? t('records.list.loadingTitle'));
   const [sp, setSp] = useSearchParams();
   const isOwner = scope.audience === 'owner';
+  // Photo lists (products, catalog, stock) can be seen as cards (D-202); the choice is remembered per list.
+  const canCards = COVER_LISTS.has(String(object));
+  const layoutKey = `crm.listLayout.${String(object)}`;
+  const layout = canCards ? sp.get('layout') ?? (typeof localStorage !== 'undefined' ? localStorage.getItem(layoutKey) : null) ?? 'table' : 'table';
+  const setLayout = (l: 'table' | 'cards') => {
+    try {
+      localStorage.setItem(layoutKey, l);
+    } catch {
+      /* private mode */
+    }
+    setSp((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('layout', l);
+      return next;
+    }, { replace: true });
+  };
 
   const patchParams = useCallback(
     (patch: Record<string, string | null>) =>
@@ -424,7 +441,17 @@ function RecordListView({ object }: { object: ObjectKey }) {
               <FilterButton meta={meta} value={draft.filter} onChange={(g: FilterGroup | undefined) => { setDraft((d) => ({ ...d, filter: g })); patchParams({ page: null }); }} />
               {kind !== 'calendar' ? <SortButton meta={meta} value={sorts} onChange={(s) => setDraft((d) => ({ ...d, sorts: s }))} /> : null}
               {kind === 'table' ? <ColumnsButton meta={meta} value={columns.map((c) => c.key)} onChange={(cols) => setDraft((d) => ({ ...d, columns: cols }))} /> : null}
-              {kind === 'table' ? <DensityButton compact={draft.density === 'compact'} onChange={(c) => setDraft((d) => ({ ...d, density: c ? 'compact' : '' }))} /> : null}
+              {kind === 'table' && canCards ? (
+                <div className="flex rounded-md border p-0.5" role="group" aria-label="Layout">
+                  <Button size="sm" variant={layout === 'cards' ? 'ghost' : 'outline'} className={cn('h-7 gap-1 px-2 text-[13px]', layout !== 'cards' && 'bg-primary-soft text-primary')} aria-pressed={layout !== 'cards'} onClick={() => setLayout('table')}>
+                    <ListIcon /> List
+                  </Button>
+                  <Button size="sm" variant={layout === 'cards' ? 'outline' : 'ghost'} className={cn('h-7 gap-1 px-2 text-[13px]', layout === 'cards' && 'bg-primary-soft text-primary')} aria-pressed={layout === 'cards'} onClick={() => setLayout('cards')}>
+                    <LayoutGrid /> Cards
+                  </Button>
+                </div>
+              ) : null}
+              {kind === 'table' && layout !== 'cards' ? <DensityButton compact={draft.density === 'compact'} onChange={(c) => setDraft((d) => ({ ...d, density: c ? 'compact' : '' }))} /> : null}
               {kind === 'table' && !binMode ? (
                 <Select className="h-8 w-44 text-[13px]" aria-label={t('lists.group.label')} value={draft.groupBy ?? ''}
                   onChange={(e) => setDraft((d) => ({ ...d, groupBy: e.target.value || undefined }))}
@@ -569,7 +596,14 @@ function RecordListView({ object }: { object: ObjectKey }) {
         ) : (
           <div className={cn('transition-opacity', listQ.isPlaceholderData && 'opacity-60')}>
             {binMode ? <BinRetentionNote /> : null}
-            <RecordTable
+            {layout === 'cards' ? (
+              <RecordGrid object={object} meta={meta} columns={columns} rows={rows} selected={selected} binMode={binMode}
+                onSelect={(sel) => {
+                  setSelected(sel);
+                  setAllMatching(false);
+                }} />
+            ) : null}
+            {layout === 'cards' ? null : <RecordTable
               object={object}
               meta={meta}
               columns={columns}
@@ -588,8 +622,8 @@ function RecordListView({ object }: { object: ObjectKey }) {
               aggregates={listQ.data?.aggregates}
               compact={draft.density === 'compact'}
               binMode={binMode}
-            />
-            <RecordCards object={object} meta={meta} columns={columns} rows={rows} showWorkspace={showWsColumn} binMode={binMode} />
+            />}
+            {layout === 'cards' ? null : <RecordCards object={object} meta={meta} columns={columns} rows={rows} showWorkspace={showWsColumn} binMode={binMode} />}
             <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5">
               <p className="text-[13px] tabular-nums text-muted-foreground">{t('records.list.range', { from, to, total })}</p>
               <div className="flex items-center gap-1">

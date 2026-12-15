@@ -1,6 +1,7 @@
 // CRM API for the phone layout. It uses the same client as the desktop CRM, so both
 // share one session (the browser's sign-in cookie, or the native shell's token) and one
 // error shape. Errors are thrown — screens show the server's message, never a fake success.
+import { photoAsJpeg } from '@crm/lib/photo-jpeg';
 import { api, ApiError, API_BASE, IS_NATIVE, sessionToken } from '@crm/api/client';
 import { forgetFile, rememberCovers, rememberFile } from './liveLinks';
 
@@ -110,6 +111,8 @@ export const crmApi = {
 
 /** A multipart upload with the session of this device (cookie + CSRF, or the app's token). */
 async function upload(path, file, field, method = 'POST') {
+  // Photos WhatsApp can't take (AVIF, WebP, HEIC) go up as JPEG (D-202).
+  if (file && typeof File !== 'undefined' && file instanceof File) file = await photoAsJpeg(file);
   const fd = new FormData();
   fd.append('file', file);
   if (field) fd.append('field', field);

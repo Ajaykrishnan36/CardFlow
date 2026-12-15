@@ -1650,10 +1650,10 @@ func (h *Handler) relatedObjects(ctx context.Context, ws string, target, id stri
 			if s.StatusField != "" {
 				status = "COALESCE(t.status, '')"
 			}
-			subtitle := "''"
+			subtitle, subType, subLabel := "''", "", ""
 			for _, g := range s.Fields {
 				if g.column == "" && (g.Type == "date" || g.Type == "datetime" || g.Type == "currency") {
-					subtitle = "COALESCE(t.custom->>'" + g.Key + "', '')"
+					subtitle, subType, subLabel = "COALESCE(t.custom->>'"+g.Key+"', '')", g.Type, g.Label
 					break
 				}
 			}
@@ -1664,6 +1664,7 @@ func (h *Handler) relatedObjects(ctx context.Context, ws string, target, id stri
 			if err != nil {
 				return nil, err
 			}
+			l.SubtitleType, l.SubtitleLabel = subType, subLabel
 			out = append(out, l)
 		}
 	}
