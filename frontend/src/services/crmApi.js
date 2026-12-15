@@ -68,6 +68,7 @@ export const crmApi = {
   lookup: (code, target, q = '') => crm(`${w(code)}/lookup/${target}${qs({ q })}`).then((r) => r.data || []),
   timeline: (code, object, id) => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/timeline${qs({ limit: 30 })}`).then((r) => r.data || []),
   addNote: (code, object, id, body, kind = 'note') => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/notes`, { method: 'POST', body: { body, kind } }),
+  pricePreview: (code, body) => crm(`${w(code)}/pricing/preview`, { method: 'POST', body }),
   convertLead: (code, id, body, idempotencyKey) => crm(`${w(code)}/crm/leads/${encodeURIComponent(id)}/convert`, { method: 'POST', body, idempotencyKey }),
 
   cards: (code, params) => crm(`${w(code)}/cards${qs(params)}`),

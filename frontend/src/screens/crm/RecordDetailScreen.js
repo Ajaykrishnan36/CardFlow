@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput, Modal, Linking, RefreshControl, Switch } from 'react-native';
-import { ArrowLeft, Phone, Mail, MessageCircle, Pencil, Trash2, CheckSquare, Calendar, StickyNote, ArrowRightLeft, X, Check, ChevronDown } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, MessageCircle, Pencil, Trash2, CheckSquare, Calendar, StickyNote, ArrowRightLeft, X, Check, ChevronDown, Plus } from 'lucide-react';
 import { colors, spacing, radii, shadows } from '../../theme';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -12,6 +12,7 @@ import { MOBILE_V2 } from '../../navigation/flags';
 import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock } from './ProductViews';
 import { WA_CHAT_OBJECTS, WhatsAppChoice } from './WhatsAppChatScreen';
 import { RecordFilesPanel } from './RecordFilesPanel';
+import { DateInput, LookupSheet } from './RecordFormScreen';
 
 const RELATED_OBJECTS = new Set(['leads', 'contacts', 'accounts']);
 const LINK_FIELD = { leads: 'leadId', contacts: 'contactId', accounts: 'accountId', opportunities: 'opportunityId', cases: 'caseId' };
@@ -20,11 +21,17 @@ function stripHtml(s) {
   return String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
 }
 
+function isFileList(v) {
+  return Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === 'object' && (x.downloadUrl || x.contentType || x.previewUrl));
+}
+
 function display(f, record, currency) {
   const v = record.values?.[f.key];
   if (f.type === 'lookup') return record.lookups?.[f.key]?.label || '';
   if (f.type === 'relations') return (record.links?.[f.key] || []).map((l) => l.label).join(', ');
   if (v === null || v === undefined || v === '') return '';
+  // Files and photos show as pictures (gallery, Files panel), never as their links.
+  if (f.type === 'files' || f.type === 'file' || isFileList(v)) return '';
   switch (f.type) {
     case 'currency': return money(v, currency);
     case 'percent': return `${v}%`;
@@ -47,33 +54,92 @@ function when(iso) {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
-/** Turn a lead into an account + contact (+ deal), with the server's own conversion rules. */
+function closeIn30() {
+  const d = new Date(Date.now() + 30 * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+let lineSeq = 0;
+const newLine = () => ({ key: `l${++lineSeq}`, item: null, quantity: '1' });
+
+/** Convert a lead (same choices as the desktop dialog): who is buying — a person, a business
+ * or a business we know — and what they want to buy (products priced from the price book). */
 function ConvertSheet({ visible, record, onClose, onConverted }) {
-  const { activeCode, context, can } = useCrm();
-  const company = record?.values?.organization || '';
-  const [accountName, setAccountName] = useState(company || record?.title || '');
-  const [withAccount, setWithAccount] = useState(true);
-  const [withDeal, setWithDeal] = useState(Boolean(context?.setup?.createOpportunity));
-  const [dealName, setDealName] = useState(`${company || record?.title || 'New'} deal`);
-  const [amount, setAmount] = useState('');
+  const { activeCode, context, can, currency } = useCrm();
+  const v = record?.values || {};
+  const org = String(v.organization || '').trim();
+  const fullName = [v.firstName, v.lastName].map((x) => String(x || '').trim()).filter(Boolean).join(' ') || record?.title || '';
+  const firstName = String(v.firstName || '').trim() || fullName.split(' ')[0];
+  const canDeal = can('opportunities', 'create');
+  const [mode, setMode] = useState(org ? 'new' : 'none');
+  const [accountName, setAccountName] = useState(org || fullName);
+  const [existing, setExisting] = useState(null);
+  const [withDeal, setWithDeal] = useState(canDeal);
+  const [items, setItems] = useState(() => [newLine()]);
+  const [closeDate, setCloseDate] = useState(closeIn30);
+  const [picker, setPicker] = useState(null); // 'account' | line key
+  const [price, setPrice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErr, setFieldErr] = useState({});
   const idem = useRef(newIdempotencyKey());
-  const canDeal = can('opportunities', 'create');
+  const notQualified = context?.setup?.requireQualified && v.status !== 'qualified';
+
+  const picked = items.filter((x) => x.item);
+  const priceKey = picked.map((x) => `${x.item.id}:${Number(x.quantity) || 1}`).join(',');
+  // Prices come from the price book, never typed in: preview what the opportunity will hold.
+  useEffect(() => {
+    if (!withDeal || !picked.length) {
+      setPrice(null);
+      return undefined;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      crmApi.pricePreview(activeCode, { lines: picked.map((x) => ({ itemId: x.item.id, quantity: Number(x.quantity) || 1 })) })
+        .then((r) => live && setPrice(r))
+        .catch(() => live && setPrice(null));
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCode, withDeal, priceKey]);
+
+  const setItem = (key, p) => setItems((list) => list.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const cur = price?.currency || currency;
 
   const submit = async () => {
+    const fe = {};
+    if (mode === 'new' && accountName.trim().length < 2) fe.accountName = 'Enter the business name.';
+    if (mode === 'existing' && !existing) fe.account = 'Choose the account.';
+    if (withDeal && canDeal && !picked.length) fe.items = 'Pick the product they want to buy.';
+    setFieldErr(fe);
+    if (Object.keys(fe).length) return;
     setBusy(true);
     setError('');
     try {
       const body = {
-        account: withAccount ? { mode: 'new', name: accountName.trim(), kind: company ? 'business' : 'individual' } : { mode: 'none' },
+        account: mode === 'new' ? { mode: 'new', name: accountName.trim(), kind: 'business' } : mode === 'existing' ? { mode: 'existing', accountId: existing.id } : { mode: 'none' },
         createContact: true
       };
-      if (canDeal) body.opportunity = { create: withDeal, name: dealName.trim() || undefined, amount: amount ? Number(amount) : null };
+      if (canDeal) {
+        body.opportunity = {
+          create: withDeal,
+          closeDate: closeDate || undefined,
+          items: picked.map((x) => ({ itemId: x.item.id, quantity: Number(x.quantity) || 1 }))
+        };
+      }
       const res = await crmApi.convertLead(activeCode, record.id, body, idem.current);
       onConverted(res);
     } catch (e) {
-      setError(errorText(e));
+      const errs = e?.fieldErrors || e?.body?.fieldErrors;
+      if (errs && typeof errs === 'object') {
+        setFieldErr({
+          accountName: errs.accountName || errs['account.name'],
+          account: errs.accountId || errs['account.accountId'] || errs.account,
+          items: errs['opportunity.items.lines'] || errs['opportunity.items'],
+          closeDate: errs['opportunity.closeDate']
+        });
+      }
+      setError(e?.code === 'already_converted' ? 'This lead was already converted.' : errorText(e));
       setBusy(false);
     }
   };
@@ -82,40 +148,139 @@ function ConvertSheet({ visible, record, onClose, onConverted }) {
     <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
       <View style={styles.overlay}>
         <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={onClose} />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { maxHeight: '92%' }]}>
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>Convert lead</Text>
-            <TouchableOpacity onPress={onClose}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sheetTitle}>Convert lead</Text>
+              <Text style={styles.sheetSub} numberOfLines={2}>{record?.title}{record?.code ? ` (${record.code})` : ''} becomes your customer. The lead is kept, marked Converted.</Text>
+            </View>
+            <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <X size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
           <ScrollView contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled">
-            <Text style={styles.sheetNote}>{record?.title} becomes a contact. The lead stays in your history as converted.</Text>
             {error ? <Text style={styles.alert}>{error}</Text> : null}
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>Create an account</Text>
-              <Switch value={withAccount} onValueChange={setWithAccount} trackColor={{ true: colors.primary, false: colors.borderDark }} />
-            </View>
-            {withAccount ? <TextInput style={styles.input} value={accountName} onChangeText={setAccountName} placeholder="Account name" placeholderTextColor={colors.textMuted} /> : null}
+            {notQualified ? <Text style={styles.warn}>Mark the lead Qualified before converting it.</Text> : null}
+
+            <Text style={styles.groupTitle}>Who is buying?</Text>
+            <ChoiceCard on={mode === 'none'} onPress={() => setMode('none')} label="A person" note={`${fullName} becomes a contact. Most people buying for themselves.`} />
+            <ChoiceCard on={mode === 'new'} onPress={() => setMode('new')} label="A business" note="A fleet or company buying.">
+              <View>
+                <TextInput style={[styles.input, { marginTop: 8 }]} value={accountName} onChangeText={setAccountName} placeholder="Business name" placeholderTextColor={colors.textMuted} />
+                {fieldErr.accountName ? <Text style={styles.fieldError}>{fieldErr.accountName}</Text> : null}
+                <Text style={styles.choiceNote}>An account, with {firstName} as its contact.</Text>
+              </View>
+            </ChoiceCard>
+            <ChoiceCard on={mode === 'existing'} onPress={() => setMode('existing')} label="A business we know" note={`Add ${firstName} to an account you already have.`}>
+              <View>
+                <TouchableOpacity style={[styles.input, styles.pickBtn, { marginTop: 8 }]} onPress={() => setPicker('account')}>
+                  <Text style={[styles.pickText, !existing && { color: colors.textMuted }]} numberOfLines={1}>{existing ? existing.label : 'Choose an account'}</Text>
+                  <ChevronDown size={16} color={colors.textMuted} />
+                </TouchableOpacity>
+                {fieldErr.account ? <Text style={styles.fieldError}>{fieldErr.account}</Text> : null}
+              </View>
+            </ChoiceCard>
+
             {canDeal ? (
               <>
+                <Text style={[styles.groupTitle, { marginTop: spacing.lg }]}>What do they want to buy?</Text>
                 <View style={styles.switchRow}>
-                  <Text style={styles.switchLabel}>Create a deal</Text>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <Text style={styles.switchLabel}>Start an opportunity with these products</Text>
+                    <Text style={styles.choiceNote}>Prices come from your price book. You can add more products at each follow-up, then make the quote from it.</Text>
+                  </View>
                   <Switch value={withDeal} onValueChange={setWithDeal} trackColor={{ true: colors.primary, false: colors.borderDark }} />
                 </View>
                 {withDeal ? (
-                  <>
-                    <TextInput style={styles.input} value={dealName} onChangeText={setDealName} placeholder="Deal name" placeholderTextColor={colors.textMuted} />
-                    <TextInput style={[styles.input, { marginTop: 8 }]} value={amount} onChangeText={setAmount} placeholder="Amount (optional)" keyboardType="decimal-pad" placeholderTextColor={colors.textMuted} />
-                  </>
+                  <View>
+                    {items.map((x, i) => {
+                      const line = price?.lines?.find((l) => l.itemId === x.item?.id);
+                      return (
+                        <View key={x.key} style={styles.lineRow}>
+                          <View style={{ flex: 1 }}>
+                            {i === 0 ? <Text style={styles.smallLabel}>Product</Text> : null}
+                            <TouchableOpacity style={[styles.input, styles.pickBtn]} onPress={() => setPicker(x.key)}>
+                              <Text style={[styles.pickText, !x.item && { color: colors.textMuted }]} numberOfLines={1}>{x.item ? x.item.label : 'Pick a product'}</Text>
+                              <ChevronDown size={16} color={colors.textMuted} />
+                            </TouchableOpacity>
+                            {line ? <Text style={styles.lineTotal}>{money(line.total, cur)}</Text> : null}
+                          </View>
+                          <View style={{ width: 64 }}>
+                            {i === 0 ? <Text style={styles.smallLabel}>Qty</Text> : null}
+                            <TextInput style={[styles.input, { textAlign: 'center' }]} value={x.quantity} onChangeText={(q) => setItem(x.key, { quantity: q.replace(/[^\d]/g, '') })} keyboardType="number-pad" />
+                          </View>
+                          {items.length > 1 ? (
+                            <TouchableOpacity style={[styles.lineRemove, i === 0 && { marginTop: 20 }]} onPress={() => setItems((list) => list.filter((y) => y.key !== x.key))} accessibilityLabel="Remove product">
+                              <X size={16} color={colors.textSecondary} />
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                    {fieldErr.items ? <Text style={styles.fieldError}>{fieldErr.items}</Text> : null}
+                    <TouchableOpacity style={styles.addLine} onPress={() => setItems((list) => [...list, newLine()])}>
+                      <Plus size={16} color={colors.primary} />
+                      <Text style={styles.addLineText}>Add another product</Text>
+                    </TouchableOpacity>
+                    {price && picked.length ? (
+                      <View style={styles.totals}>
+                        {price.priceBook ? <TotalRow label="Price book" value={price.priceBook} /> : null}
+                        <TotalRow label="Before tax" value={money(price.subtotal - price.discount, cur)} />
+                        <TotalRow label="GST" value={money(price.tax, cur)} />
+                        <TotalRow label="Opportunity amount" value={money(price.total, cur)} strong />
+                      </View>
+                    ) : null}
+                    <Text style={[styles.smallLabel, { marginTop: spacing.md }]}>Expected close date</Text>
+                    <DateInput type="date" value={closeDate} onChange={setCloseDate} />
+                    {fieldErr.closeDate ? <Text style={styles.fieldError}>{fieldErr.closeDate}</Text> : null}
+                    <Text style={[styles.choiceNote, { marginTop: 8 }]}>No quote or invoice is made now. The quote comes from the opportunity; the invoice only once it is paid.</Text>
+                  </View>
                 ) : null}
               </>
             ) : null}
-            <Button title={busy ? 'Converting…' : 'Convert'} onPress={submit} loading={busy} disabled={busy || (withAccount && accountName.trim().length < 2)} style={{ marginTop: spacing.lg }} />
+
+            <Button title={busy ? 'Converting…' : 'Convert'} onPress={submit} loading={busy} disabled={busy || notQualified} style={{ marginTop: spacing.lg }} />
           </ScrollView>
         </View>
       </View>
+      {picker ? (
+        <LookupSheet
+          visible
+          noNone
+          title={picker === 'account' ? 'Choose an account' : 'Pick a product'}
+          target={picker === 'account' ? 'accounts' : 'catalog_items'}
+          onClose={() => setPicker(null)}
+          onPick={(r) => {
+            if (r) {
+              if (picker === 'account') setExisting(r);
+              else setItem(picker, { item: r });
+            }
+            setPicker(null);
+          }}
+        />
+      ) : null}
     </Modal>
+  );
+}
+
+function ChoiceCard({ on, onPress, label, note, children }) {
+  return (
+    <TouchableOpacity activeOpacity={0.8} onPress={onPress} style={[styles.choice, on && styles.choiceOn]}>
+      <View style={styles.choiceHead}>
+        <View style={[styles.radio, on && styles.radioOn]}>{on ? <View style={styles.radioDot} /> : null}</View>
+        <Text style={styles.choiceLabel}>{label}</Text>
+      </View>
+      {on && children ? children : <Text style={styles.choiceNote}>{note}</Text>}
+    </TouchableOpacity>
+  );
+}
+
+function TotalRow({ label, value, strong }) {
+  return (
+    <View style={styles.totalRow}>
+      <Text style={[styles.totalLabel, strong && styles.totalStrong]}>{label}</Text>
+      <Text style={[styles.totalValue, strong && styles.totalStrong]}>{value}</Text>
+    </View>
   );
 }
 
@@ -526,5 +691,30 @@ const styles = StyleSheet.create({
   switchLabel: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.input, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, color: colors.textPrimary, backgroundColor: colors.bgCard, outlineStyle: 'none' },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  optionText: { fontSize: 14, color: colors.textPrimary, flex: 1 }
+  optionText: { fontSize: 14, color: colors.textPrimary, flex: 1 },
+  sheetSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  warn: { backgroundColor: colors.warningLight, color: colors.warning, padding: 10, borderRadius: radii.sm, marginBottom: spacing.md, fontSize: 13 },
+  groupTitle: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, marginBottom: 8 },
+  choice: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, padding: 12, marginBottom: 8, backgroundColor: colors.bgCard },
+  choiceOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  choiceHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.borderDark, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.primary },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  choiceLabel: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  choiceNote: { fontSize: 12, color: colors.textSecondary, marginTop: 4, lineHeight: 17 },
+  fieldError: { fontSize: 12, color: colors.danger, marginTop: 4 },
+  pickBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  pickText: { flex: 1, fontSize: 14, color: colors.textPrimary },
+  smallLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 4 },
+  lineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 8 },
+  lineTotal: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
+  lineRemove: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  addLine: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radii.button, borderWidth: 1, borderColor: colors.border },
+  addLineText: { fontSize: 13, fontWeight: '600', color: colors.primary },
+  totals: { marginTop: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, padding: 10, backgroundColor: colors.bgMuted },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
+  totalLabel: { fontSize: 13, color: colors.textSecondary },
+  totalValue: { fontSize: 13, color: colors.textSecondary },
+  totalStrong: { fontWeight: '700', color: colors.textPrimary }
 });

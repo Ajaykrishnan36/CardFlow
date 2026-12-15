@@ -28,7 +28,7 @@ function toLocalInput(iso) {
 }
 
 /** The platform's own date / date-time picker (the app runs in a web view). */
-function DateInput({ type, value, onChange }) {
+export function DateInput({ type, value, onChange }) {
   return createElement('input', {
     type: type === 'datetime' ? 'datetime-local' : 'date',
     value: value || '',
@@ -88,7 +88,7 @@ function OptionSheet({ visible, title, options, value, multiple, onChange, onClo
   );
 }
 
-function LookupSheet({ visible, title, target, onPick, onClose }) {
+export function LookupSheet({ visible, title, target, onPick, onClose, noNone }) {
   const { activeCode } = useCrm();
   const [q, setQ] = useState('');
   const [rows, setRows] = useState(null);
@@ -129,9 +129,11 @@ function LookupSheet({ visible, title, target, onPick, onClose }) {
             {error ? <Text style={styles.sheetNote}>{error}</Text> : null}
             {!rows && !error ? <Text style={styles.sheetNote}>Searching…</Text> : null}
             {rows && rows.length === 0 ? <Text style={styles.sheetNote}>Nothing found.</Text> : null}
-            <TouchableOpacity style={styles.option} onPress={() => onPick(null)}>
-              <Text style={[styles.optionText, { color: colors.textMuted }]}>None</Text>
-            </TouchableOpacity>
+            {noNone ? null : (
+              <TouchableOpacity style={styles.option} onPress={() => onPick(null)}>
+                <Text style={[styles.optionText, { color: colors.textMuted }]}>None</Text>
+              </TouchableOpacity>
+            )}
             {(rows || []).map((r) => (
               <TouchableOpacity key={r.id} style={styles.option} onPress={() => onPick(r)}>
                 <Text style={styles.optionText} numberOfLines={1}>{r.label}</Text>
