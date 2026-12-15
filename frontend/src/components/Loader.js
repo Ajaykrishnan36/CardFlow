@@ -1,36 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { CzLoader } from '../crm/components/cz-loader';
 import { colors, radii, spacing, shadows } from '../theme';
 
 /**
  * High-quality CardFlow Brand Spinner
  */
 export function BrandSpinner({ size = 36, text = 'Loading...' }) {
-  const spinAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.loop(
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: 1000,
-        easing: Easing.linear,
-        useNativeDriver: true
-      })
-    ).start();
-  }, [spinAnim]);
-
-  const spin = spinAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg']
-  });
-
+  // The Cogniz 3D loader (D-203), the same on phone and desktop.
   return (
     <View style={styles.spinnerContainer}>
-      <Animated.View style={{ transform: [{ rotate: spin }] }}>
-        <Loader2 size={size} color={colors.primary} />
-      </Animated.View>
-      {text ? <Text style={styles.spinnerText}>{text}</Text> : null}
+      <CzLoader size={size >= 40 ? 'lg' : size >= 30 ? 'md' : 'sm'} label={text || undefined} />
     </View>
   );
 }
@@ -103,14 +83,11 @@ export function SkeletonCard({ count = 2 }) {
 /**
  * Full Page Screen Loader
  */
-export function ScreenLoader({ message = 'Loading CardFlow...', subMessage = 'Please wait a moment' }) {
+export function ScreenLoader({ message = 'Loading…', subMessage = '' }) {
   return (
     <View style={styles.fullScreenLoader}>
-      <View style={styles.loaderBox}>
-        <BrandSpinner size={42} text="" />
-        <Text style={styles.fullScreenTitle}>{message}</Text>
-        {subMessage ? <Text style={styles.fullScreenSub}>{subMessage}</Text> : null}
-      </View>
+      <CzLoader label={message} />
+      {subMessage ? <Text style={styles.fullScreenSub}>{subMessage}</Text> : null}
     </View>
   );
 }
@@ -208,7 +185,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.bgMuted,
     padding: spacing.xl
   },
   loaderBox: {

@@ -1,5 +1,6 @@
 import { signInTenant } from '@crm/lib/tenant';
 import { useEffect, useState } from 'react';
+import { VerifyShow, VERIFY_TIMING, holdUntil, wait, type VerifyPhase } from './verify-show';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Clock, MessageSquareText, Phone, RotateCw } from 'lucide-react';
@@ -41,6 +42,8 @@ export function PhoneCodeForm() {
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState<VerifyPhase>('idle');
+  const [shown, setShown] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [phoneShakeRef, shakePhone] = useShake();
@@ -100,12 +103,22 @@ export function PhoneCodeForm() {
       return;
     }
     setBusy(true);
+    const started = Date.now();
+    setShown(value);
+    setShow('checking');
     try {
       const step = await phoneAuthApi.verify({ phone: phone.trim(), code: value });
+      await holdUntil(started, VERIFY_TIMING.minChecking);
+      setShow('ok');
+      await wait(VERIFY_TIMING.ok);
       toast.success('Signed in');
       // No business yet: the next screen is "create your business".
       await afterAuth(step.hasBusiness ? step.next : '/crm/businesses?new=1', step.hasBusiness ? returnTo : null);
     } catch (e) {
+      await holdUntil(started, 700);
+      setShow('fail');
+      await wait(VERIFY_TIMING.fail);
+      setShow('idle');
       fail(explain(e).message, false);
       setCode('');
       setBusy(false);
@@ -173,6 +186,7 @@ export function PhoneCodeForm() {
       ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <div ref={codeShakeRef}>
+        <VerifyShow phase={show} digits={shown} />
         <OtpInput label="Sign-in code" value={code} onChange={setCode} onComplete={(v) => void verify(v)} invalid={Boolean(error)} disabled={busy || expired} autoFocus />
       </div>
       {expiresAt ? (

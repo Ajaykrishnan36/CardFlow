@@ -7,7 +7,7 @@ import { isApiError } from '@crm/api/client';
 import { useMe, useSignOut, workspaceHomePath } from '@crm/auth/session';
 import { Button } from '@crm/components/ui/button';
 import { Card } from '@crm/components/ui/card';
-import { Spinner } from '@crm/components/ui/spinner';
+import { CzLoader } from '@crm/components/cz-loader';
 import { ErrorState } from '@crm/components/states';
 import { PageContainer } from '@crm/components/page';
 import { RecordScopeProvider, scopeFromContext } from '@crm/features/records/record-scope';
@@ -36,7 +36,7 @@ export function WorkspaceLayout({ code }: { code?: string } = {}) {
   if (q.isPending) {
     return (
       <div className="grid min-h-[60vh] place-items-center">
-        <Spinner className="size-5 text-muted-foreground" label={t('common.loading')} />
+        <CzLoader className="animate-fade-in" label="Opening your workspace…" />
       </div>
     );
   }

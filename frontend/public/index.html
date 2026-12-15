@@ -18,15 +18,26 @@
     // follow system" rule as src/theme/index.js, read from the same
     // localStorage key so this always agrees with what the app renders.
     (function () {
+      // The phone layout is light unless dark was picked in the app (src/theme/index.js);
+      // the phone's own dark setting doesn't decide it (D-203).
       try {
         var raw = window.localStorage.getItem('cf_theme_prefs');
         var prefs = raw ? JSON.parse(raw) : null;
-        var isDark = prefs && typeof prefs.darkMode === 'boolean'
-          ? prefs.darkMode
-          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.style.setProperty('--cf-bg', isDark ? '#141218' : '#E8E4EA');
+        var isDark = !!(prefs && prefs.darkMode);
+        var small = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
+        var native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+        if (!native && !small) {
+          var ui = JSON.parse(window.localStorage.getItem('crm_ui_prefs') || 'null');
+          var t = ui && ui.theme;
+          isDark = t === 'dark' || ((!t || t === 'system') && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        }
+        if (isDark) document.documentElement.classList.add('cz-dark');
+        document.documentElement.style.setProperty('--cf-bg', isDark ? '#141218' : '#F6F7F9');
+        document.documentElement.style.setProperty('--cf-bar-top', isDark ? '#141218' : '#F6F7F9');
+        document.documentElement.style.setProperty('--cf-bar-bottom', isDark ? '#231F29' : '#FFFFFF');
+        if (window.CognizBars && window.CognizBars.setDark) window.CognizBars.setDark(isDark);
       } catch (e) {
-        document.documentElement.style.setProperty('--cf-bg', '#E8E4EA');
+        document.documentElement.style.setProperty('--cf-bg', '#F6F7F9');
       }
     })();
   </script>
@@ -63,9 +74,95 @@
     * {
       box-sizing: border-box;
     }
+
+    /* ---- Cogniz loader (D-203): one 3D "record stack" used by the opening screen, the
+       desktop CRM and the phone layout. Three record cards float apart and back together
+       while the stack turns, like the logo coming alive. ---- */
+    .cz-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; --cz: 64px; }
+    .cz-loader--sm { --cz: 34px; gap: 10px; }
+    .cz-loader--md { --cz: 48px; gap: 14px; }
+    .cz-scene { position: relative; width: calc(var(--cz) * 1.9); height: calc(var(--cz) * 1.7); perspective: 700px; display: grid; place-items: center; }
+    .cz-stack { position: relative; width: var(--cz); height: var(--cz); transform-style: preserve-3d; animation: cz-turn 3.2s cubic-bezier(.65,0,.35,1) infinite; }
+    .cz-layer { position: absolute; inset: 0; border-radius: 26%; transform-style: preserve-3d; }
+    .cz-l1 { background: linear-gradient(135deg, #0F766E, #134E4A); box-shadow: 0 0 0 1px rgba(255,255,255,.06) inset; animation: cz-lift1 1.6s ease-in-out infinite; }
+    .cz-l2 { background: linear-gradient(135deg, #14B8A6, #0F766E); opacity: .92; animation: cz-lift2 1.6s ease-in-out infinite; }
+    .cz-l3 { background: linear-gradient(135deg, #5EEAD4, #14B8A6); box-shadow: 0 10px 30px rgba(20,184,166,.35); animation: cz-lift3 1.6s ease-in-out infinite; }
+    .cz-l3::before, .cz-l3::after { content: ''; position: absolute; left: 20%; height: 12%; border-radius: 99px; background: rgba(255,255,255,.95); }
+    .cz-l3::before { top: 26%; width: 58%; }
+    .cz-l3::after { top: 44%; width: 38%; background: rgba(255,255,255,.75); box-shadow: 0 calc(var(--cz) * .18) 0 -0px rgba(255,255,255,.55); width: 38%; }
+    .cz-dot { position: absolute; right: 18%; bottom: 18%; width: 16%; height: 16%; border-radius: 50%; background: #fff; transform: translateZ(calc(var(--cz) * .62)); animation: cz-dot 1.6s ease-in-out infinite; box-shadow: 0 0 12px rgba(255,255,255,.9); }
+    .cz-shadow { position: absolute; left: 50%; bottom: 0; width: calc(var(--cz) * 1.1); height: calc(var(--cz) * .22); margin-left: calc(var(--cz) * -.55); border-radius: 50%; background: radial-gradient(closest-side, rgba(15,118,110,.35), transparent); animation: cz-shade 1.6s ease-in-out infinite; }
+    .cz-label { font: 600 13px/1.2 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: .02em; color: transparent; background: linear-gradient(90deg, #64748B 0%, #64748B 40%, #14B8A6 50%, #64748B 60%, #64748B 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: cz-shine 1.8s linear infinite; }
+    .cz-dark .cz-label, .dark .cz-label { background-image: linear-gradient(90deg, #94A3B8 0%, #94A3B8 40%, #5EEAD4 50%, #94A3B8 60%, #94A3B8 100%); }
+    @keyframes cz-turn { 0% { transform: rotateX(58deg) rotateZ(-45deg); } 50% { transform: rotateX(58deg) rotateZ(135deg); } 100% { transform: rotateX(58deg) rotateZ(315deg); } }
+    @keyframes cz-lift1 { 0%, 100% { transform: translateZ(0); } 50% { transform: translateZ(calc(var(--cz) * -.05)); } }
+    @keyframes cz-lift2 { 0%, 100% { transform: translateZ(calc(var(--cz) * .08)); } 50% { transform: translateZ(calc(var(--cz) * .26)); } }
+    @keyframes cz-lift3 { 0%, 100% { transform: translateZ(calc(var(--cz) * .16)); } 50% { transform: translateZ(calc(var(--cz) * .52)); } }
+    @keyframes cz-dot { 0%, 100% { transform: translateZ(calc(var(--cz) * .2)) scale(.8); } 50% { transform: translateZ(calc(var(--cz) * .62)) scale(1.1); } }
+    @keyframes cz-shade { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(.72); opacity: .55; } }
+    @keyframes cz-shine { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+
+    /* The opening screen: the stack tilts in, the name rises letter by letter, and on the
+       way in the stack rushes towards you and the app appears through it. */
+    #cz-splash { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; background: radial-gradient(120% 80% at 50% 35%, #FFFFFF 0%, #F6F7F9 55%, #E6F4F1 100%); overflow: hidden; perspective: 900px; transition: opacity .55s ease .25s, visibility 0s linear .8s; }
+    .cz-dark #cz-splash { background: radial-gradient(120% 80% at 50% 35%, #1B2433 0%, #111827 55%, #0B1220 100%); }
+    #cz-splash .cz-orb { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(closest-side, rgba(20,184,166,.18), transparent 70%); animation: cz-breathe 3.2s ease-in-out infinite; }
+    #cz-splash .cz-inner { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; transform-style: preserve-3d; animation: cz-tilt-in .9s cubic-bezier(.2,.8,.2,1) both; }
+    #cz-splash .cz-loader { --cz: 78px; }
+    #cz-splash .cz-word { display: flex; gap: 1px; font: 700 26px/1 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: -.01em; color: #0F172A; }
+    .cz-dark #cz-splash .cz-word { color: #F1F5F9; }
+    #cz-splash .cz-word span { display: inline-block; opacity: 0; transform: translateY(14px) rotateX(-80deg); animation: cz-letter .6s cubic-bezier(.2,.8,.2,1) forwards; }
+    #cz-splash .cz-word .cz-accent { color: #0F766E; }
+    .cz-dark #cz-splash .cz-word .cz-accent { color: #2DD4BF; }
+    #cz-splash .cz-tag { font: 500 13px/1.4 Inter, -apple-system, sans-serif; color: #64748B; opacity: 0; animation: cz-fade .6s ease 1s forwards; }
+    #cz-splash .cz-bar { width: 132px; height: 3px; margin-top: 14px; border-radius: 99px; background: rgba(15,118,110,.12); overflow: hidden; opacity: 0; animation: cz-fade .4s ease .7s forwards; }
+    #cz-splash .cz-bar i { display: block; width: 40%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #14B8A6, #0F766E); animation: cz-run 1.1s ease-in-out infinite; }
+    #cz-splash.cz-out { opacity: 0; visibility: hidden; pointer-events: none; }
+    #cz-splash.cz-out .cz-inner { animation: cz-dive .8s cubic-bezier(.7,0,.3,1) forwards; }
+    #cz-splash.cz-out .cz-orb { animation: cz-flash .8s ease forwards; }
+    @keyframes cz-tilt-in { from { opacity: 0; transform: translateY(24px) rotateX(35deg) scale(.86); } to { opacity: 1; transform: none; } }
+    @keyframes cz-letter { to { opacity: 1; transform: none; } }
+    @keyframes cz-fade { to { opacity: 1; } }
+    @keyframes cz-run { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+    @keyframes cz-breathe { 0%, 100% { transform: scale(.9); opacity: .8; } 50% { transform: scale(1.05); opacity: 1; } }
+    @keyframes cz-dive { 0% { transform: none; opacity: 1; filter: blur(0); } 100% { transform: translateZ(600px) scale(2.6); opacity: 0; filter: blur(6px); } }
+    @keyframes cz-flash { to { transform: scale(2.4); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .cz-stack, .cz-layer, .cz-dot, .cz-shadow, .cz-label, #cz-splash .cz-orb, #cz-splash .cz-bar i { animation-duration: 0s !important; animation-iteration-count: 1 !important; }
+    }
   </style>
 </head>
 <body>
   <div id="root"></div>
+  <div id="cz-splash" role="status" aria-label="Opening Cogniz CRM">
+    <div class="cz-orb"></div>
+    <div class="cz-inner">
+      <div class="cz-loader"><div class="cz-scene"><div class="cz-stack"><i class="cz-layer cz-l1"></i><i class="cz-layer cz-l2"></i><i class="cz-layer cz-l3"></i><b class="cz-dot"></b></div><span class="cz-shadow"></span></div></div>
+      <div class="cz-word" aria-hidden="true"><span style="animation-delay:.25s">C</span><span style="animation-delay:.3s">o</span><span style="animation-delay:.35s">g</span><span style="animation-delay:.4s">n</span><span style="animation-delay:.45s">i</span><span style="animation-delay:.5s">z</span><span style="animation-delay:.55s">&nbsp;</span><span class="cz-accent" style="animation-delay:.6s">C</span><span class="cz-accent" style="animation-delay:.65s">R</span><span class="cz-accent" style="animation-delay:.7s">M</span></div>
+      <div class="cz-tag">Your business, in one place</div>
+      <div class="cz-bar"><i></i></div>
+    </div>
+  </div>
+  <script>
+    // The app calls this once its first real screen is ready (src/crm/lib/splash.ts).
+    // Shown at least ~1.1 s so the opening never flickers; gone after 8 s whatever happens.
+    (function () {
+      var shownAt = Date.now();
+      var done = false;
+      window.__czSplashDone = function () {
+        if (done) return;
+        done = true;
+        var wait = Math.max(0, 1100 - (Date.now() - shownAt));
+        setTimeout(function () {
+          var el = document.getElementById('cz-splash');
+          if (!el) return;
+          el.classList.add('cz-out');
+          setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 900);
+        }, wait);
+      };
+      setTimeout(window.__czSplashDone, 8000);
+    })();
+  </script>
+
 </body>
 </html>

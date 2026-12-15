@@ -5,6 +5,7 @@ import { Toaster, toast } from 'sonner';
 import { isApiError, setUnauthorizedHandler } from '@crm/api/client';
 import { homeFor, isOwnerSession, meKey, OwnerLoginGate, RedirectIfSignedIn, RequireOwner, RequireSession, useMe } from '@crm/auth/session';
 import { PhoneLayout, usePhoneLayout } from './mobile-shell';
+import { splashDone } from './lib/splash';
 // @ts-expect-error — a JavaScript module without type declarations
 import { phoneHandles } from '../navigation/routes';
 import { TooltipProvider } from '@crm/components/ui/menu';
@@ -317,8 +318,14 @@ const SHARED_PAGES = /^\/crm\/(login|signup|forgot-password|reset-password|accep
 function Shell() {
   const location = useLocation();
   // The site's own page only registers and asks the server nothing until a number is sent (D-160).
-  const { data: me } = useMe(location.pathname !== '/' && location.pathname !== '/signup');
+  const meQ = useMe(location.pathname !== '/' && location.pathname !== '/signup');
+  const me = meQ.data;
   const phone = usePhoneLayout();
+  // The opening screen stays until we know who this is, then dives into the app (D-203).
+  const settled = !meQ.isLoading;
+  useEffect(() => {
+    if (settled) splashDone();
+  }, [settled]);
   const [noAppProfile, setNoAppProfile] = useState(false);
   // Signing in as someone else gets a fresh chance at the phone layout.
   const identityId = me?.identity.id;

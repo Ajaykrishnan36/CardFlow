@@ -3,6 +3,7 @@ package app.cardflow.mobile;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -12,6 +13,17 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    // The app's own theme (light unless dark was picked in the app), not the phone's (D-203).
+    private volatile boolean appDark = false;
+
+    /** Called by the page: window.CognizBars.setDark(true|false). */
+    public class Bars {
+        @JavascriptInterface
+        public void setDark(boolean dark) {
+            appDark = dark;
+            runOnUiThread(MainActivity.this::applySystemBarIconAppearance);
+        }
+    }
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -26,6 +38,10 @@ public class MainActivity extends BridgeActivity {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
         applySystemBarIconAppearance();
+        Bridge b = getBridge();
+        if (b != null && b.getWebView() != null) {
+            b.getWebView().addJavascriptInterface(new Bars(), "CognizBars");
+        }
 
         // Android WebView's CSS env(safe-area-inset-*) support is
         // inconsistent, so compute the real system-bar insets natively and
@@ -48,14 +64,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void applySystemBarIconAppearance() {
-        int nightModeFlags = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        boolean isNightMode = nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
-
         WindowInsetsControllerCompat controller =
                 new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
-        // Light background -> dark icons; dark background -> light icons.
-        controller.setAppearanceLightStatusBars(!isNightMode);
-        controller.setAppearanceLightNavigationBars(!isNightMode);
+        // Light app -> dark icons; dark app -> light icons.
+        controller.setAppearanceLightStatusBars(!appDark);
+        controller.setAppearanceLightNavigationBars(!appDark);
     }
 
     private void injectSafeAreaInsets(Insets insets) {

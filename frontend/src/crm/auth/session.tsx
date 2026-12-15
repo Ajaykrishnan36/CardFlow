@@ -22,6 +22,18 @@ import { UnavailablePage } from "@crm/features/system/pages";
 
 export const meKey = ["me"] as const;
 
+/** GET /me, learning which business address is whose on the way (the phone layout needs it at once). */
+async function fetchMe(): Promise<Me | null> {
+  try {
+    const me = await meApi.me();
+    registerMemberships(me?.memberships);
+    return me;
+  } catch (e) {
+    if (isApiError(e) && e.status === 401) return null;
+    throw e;
+  }
+}
+
 /**
  * GET /me — null when signed out (401). Never retried: a 401 is an answer, not a failure.
  * `enabled: false` skips the call (the "Create your own CRM" page makes none, D-160).
@@ -30,16 +42,7 @@ export function useMe(enabled = true) {
   return useQuery<Me | null>({
     queryKey: meKey,
     enabled,
-    queryFn: async () => {
-      try {
-        const me = await meApi.me();
-        registerMemberships(me?.memberships);
-        return me;
-      } catch (e) {
-        if (isApiError(e) && e.status === 401) return null;
-        throw e;
-      }
-    },
+    queryFn: fetchMe,
     retry: false,
     staleTime: 30_000,
   });
@@ -227,7 +230,8 @@ export function useAfterAuth() {
   return useCallback(
     async (next: string, returnTo?: string | null) => {
       qc.removeQueries({ queryKey: ["capabilities"] });
-      await qc.fetchQuery({ queryKey: meKey, queryFn: meApi.me, staleTime: 0 });
+      // The same fetch as useMe, so the business addresses are known before the first screen (D-203).
+      await qc.fetchQuery({ queryKey: meKey, queryFn: fetchMe, staleTime: 0 });
       if (isAuthStep(next)) {
         // Carry the original destination through MFA / password-change steps.
         navigate(

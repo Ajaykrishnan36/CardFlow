@@ -251,13 +251,108 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background-color: var(--cf-bg, #e8e4ea);
+  background-color: var(--cf-bar-top, var(--cf-bg, #f6f7f9));
   padding-top: var(--cf-safe-top, env(safe-area-inset-top, 0px));
   padding-bottom: var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--cf-safe-left, env(safe-area-inset-left, 0px));
   padding-right: var(--cf-safe-right, env(safe-area-inset-right, 0px));
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
+/* The strip behind the phone's gesture bar takes the tab bar's colour (D-203). */
+.cf-phone-root::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px));
+  background-color: var(--cf-bar-bottom, #ffffff);
+  pointer-events: none;
+}
 html.cf-phone .crm-root {
   display: none;
+}
+
+/* Theme switch (D-203): the new colours grow out from the top right in a circle. */
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: crm-theme-reveal 0.65s cubic-bezier(0.65, 0, 0.35, 1); }
+@keyframes crm-theme-reveal {
+  from { clip-path: circle(0% at 92% 4%); }
+  to { clip-path: circle(150% at 92% 4%); }
+}
+
+/* Sign-in code check (D-203, verify-show.tsx). Outside .crm-root so it also covers the
+   phone layout; colours are fixed so it reads the same in both themes. */
+.cz-otp {
+  position: fixed; inset: 0; z-index: 2147482000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  background: radial-gradient(110% 80% at 50% 40%, rgba(255,255,255,.92), rgba(236,253,245,.94) 60%, rgba(204,251,241,.96));
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  animation: cz-otp-in .35s ease both; perspective: 900px;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+html.dark .cz-otp, html.cz-dark .cz-otp { background: radial-gradient(110% 80% at 50% 40%, rgba(17,24,39,.94), rgba(11,18,32,.96)); }
+.cz-otp-stage { position: relative; width: 300px; height: 180px; transform-style: preserve-3d; display: grid; place-items: center; }
+.cz-otp-ring { position: relative; width: 46px; height: 58px; transform-style: preserve-3d; animation: cz-otp-spin 2.4s linear infinite; }
+.cz-otp-tile {
+  position: absolute; inset: 0; transform-style: preserve-3d;
+  transform: rotateY(calc(var(--i) * 60deg)) translateZ(92px);
+  animation: cz-otp-lift .6s cubic-bezier(.2,.9,.3,1.2) both; animation-delay: calc(var(--i) * 55ms);
+}
+.cz-otp-face, .cz-otp-back {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 12px; backface-visibility: hidden;
+  font-size: 26px; font-weight: 700; font-style: normal;
+}
+.cz-otp-face { background: linear-gradient(160deg, #ffffff, #f0fdfa); color: #0f172a; border: 2px solid #5eead4; box-shadow: 0 10px 24px rgba(15,118,110,.22), inset 0 1px 0 #fff; }
+.cz-otp-back { background: linear-gradient(160deg, #22c55e, #15803d); color: #fff; transform: rotateY(180deg); box-shadow: 0 10px 24px rgba(21,128,61,.35); }
+.cz-otp-lens {
+  position: absolute; width: 92px; height: 92px; left: 50%; top: 50%; margin: -58px 0 0 -46px; transform: translateZ(140px);
+  filter: drop-shadow(0 14px 18px rgba(15,23,42,.25)); animation: cz-otp-scan 1.6s ease-in-out infinite;
+}
+.cz-otp-check {
+  position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%;
+  background: linear-gradient(140deg, #22c55e, #15803d); box-shadow: 0 0 0 10px rgba(34,197,94,.18), 0 18px 40px rgba(21,128,61,.4);
+  display: grid; place-items: center; transform: translateZ(160px) scale(0); opacity: 0;
+}
+.cz-otp-check svg { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 30; }
+.cz-otp-text { margin: 0; font-size: 15px; font-weight: 600; color: #0f766e; letter-spacing: .01em; animation: crm-pulse-glow 1.4s ease-in-out infinite; }
+html.dark .cz-otp-text, html.cz-dark .cz-otp-text { color: #5eead4; }
+
+/* Right code: the ring stops facing you and flattens into a line, each digit flips green,
+   the tick pops, and everything dives forward into the app. */
+.cz-otp--ok .cz-otp-ring { animation: none; transform: none; transition: transform .3s ease; }
+.cz-otp--ok .cz-otp-tile { opacity: 1; animation: cz-otp-done .85s cubic-bezier(.2,.9,.3,1) forwards; animation-delay: calc(var(--i) * 60ms); }
+.cz-otp--ok .cz-otp-lens { animation: cz-otp-lens-out .35s ease forwards; }
+.cz-otp--ok .cz-otp-check { animation: cz-otp-pop .45s cubic-bezier(.2,1.4,.4,1) .7s forwards; }
+.cz-otp--ok .cz-otp-check svg { animation: crm-draw-30 .35s ease 1s forwards; }
+.cz-otp--ok .cz-otp-stage { animation: cz-otp-dive .5s cubic-bezier(.7,0,.3,1) 1.05s forwards; }
+.cz-otp--ok .cz-otp-text { animation: none; }
+/* Wrong code: a red shake, then away. */
+.cz-otp--fail .cz-otp-ring { animation: cz-otp-shake .45s ease; }
+.cz-otp--fail .cz-otp-face { border-color: #f87171; color: #b91c1c; background: #fef2f2; }
+.cz-otp--fail .cz-otp-lens { display: none; }
+.cz-otp--fail .cz-otp-text { color: #dc2626; animation: none; }
+.cz-otp--fail { animation: cz-otp-out .3s ease .35s both; }
+
+@keyframes cz-otp-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cz-otp-out { to { opacity: 0; } }
+@keyframes cz-otp-spin { from { transform: rotateX(-14deg) rotateY(0deg); } to { transform: rotateX(-14deg) rotateY(-360deg); } }
+@keyframes cz-otp-lift { from { opacity: 0; transform: translateY(80px) rotateX(70deg) scale(.6); } to { opacity: 1; transform: rotateY(calc(var(--i) * 60deg)) translateZ(92px); } }
+@keyframes cz-otp-scan {
+  0% { transform: translate3d(-110px, 10px, 140px) rotate(-12deg); }
+  50% { transform: translate3d(110px, -14px, 140px) rotate(10deg); }
+  100% { transform: translate3d(-110px, 10px, 140px) rotate(-12deg); }
+}
+@keyframes cz-otp-done {
+  0% { transform: rotateY(calc(var(--i) * 60deg)) translateZ(92px); }
+  50% { transform: translateX(calc((var(--i) - 2.5) * 52px)) rotateY(0deg); }
+  100% { transform: translateX(calc((var(--i) - 2.5) * 52px)) rotateY(180deg); }
+}
+@keyframes cz-otp-lens-out { to { opacity: 0; transform: translate3d(140px, -80px, 140px) scale(.6); } }
+@keyframes cz-otp-pop { to { opacity: 1; transform: translateZ(160px) translateY(-78px) scale(1); } }
+@keyframes crm-draw-30 { to { stroke-dashoffset: 0; } }
+@keyframes cz-otp-dive { to { transform: translateZ(520px) scale(1.6); opacity: 0; filter: blur(4px); } }
+@keyframes cz-otp-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-14px); } 40% { transform: translateX(12px); } 60% { transform: translateX(-8px); } 80% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cz-otp-ring, .cz-otp-lens, .cz-otp-tile { animation-duration: .01s !important; animation-iteration-count: 1 !important; }
 }

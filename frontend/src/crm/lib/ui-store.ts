@@ -53,7 +53,20 @@ export const useUI = create<UIState>((set, get) => ({
   mobileNavOpen: false,
   commandOpen: false,
   setTheme: (theme) => {
-    set({ theme });
+    const commit = () => {
+      set({ theme });
+      // Applied here too (not only in ThemeController's effect) so the transition below
+      // captures the new colours.
+      document.documentElement.classList.toggle('dark', resolveDark(theme));
+    };
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // The new theme spreads out in a circle from the top right, where the switch is (D-203).
+    if (doc.startViewTransition && !calm && resolveDark(theme) !== document.documentElement.classList.contains('dark')) {
+      doc.startViewTransition(commit);
+    } else {
+      commit();
+    }
     const { density, sidebarCollapsed } = get();
     save({ theme, density, sidebarCollapsed });
   },

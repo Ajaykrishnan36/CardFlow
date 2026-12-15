@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { VerifyShow, VERIFY_TIMING, holdUntil, wait, type VerifyPhase } from './verify-show';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -52,6 +53,8 @@ export function EmailCodeForm({ audience }: { audience: 'owner' | 'workspace' })
   const [code, setCode] = useState(linkCode);
   const [devCode, setDevCode] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState<VerifyPhase>('idle');
+  const [shown, setShown] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emailShakeRef, shakeEmail] = useShake();
@@ -127,15 +130,25 @@ export function EmailCodeForm({ audience }: { audience: 'owner' | 'workspace' })
       return;
     }
     setBusy(true);
+    const started = Date.now();
+    setShown(value);
+    setShow('checking');
     try {
       const next = await authApi.verifyOtp({
         identifier: email.trim(),
         code: value,
         audience
       });
+      await holdUntil(started, VERIFY_TIMING.minChecking);
+      setShow('ok');
+      await wait(VERIFY_TIMING.ok);
       toast.success(t('auth.login.signedInToast'));
       await afterAuth(next.next, returnTo);
     } catch (e) {
+      await holdUntil(started, 700);
+      setShow('fail');
+      await wait(VERIFY_TIMING.fail);
+      setShow('idle');
       const { message } = explain(e);
       fail(message);
       toast.error(message);
@@ -216,6 +229,7 @@ export function EmailCodeForm({ audience }: { audience: 'owner' | 'workspace' })
       ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <div ref={codeShakeRef}>
+        <VerifyShow phase={show} digits={shown} />
         <OtpInput
           label={t('auth.login.codeLabel')}
           value={code}

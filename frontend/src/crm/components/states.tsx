@@ -2,18 +2,14 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, type LucideIcon } from 'lucide-react';
 import { Button } from './ui/button';
-import { Spinner } from './ui/spinner';
-import { LogoMark } from './brand';
+import { CzLoader } from './cz-loader';
 import { cn } from '@crm/lib/utils';
 
 export function FullPageLoader() {
   const { t } = useTranslation();
   return (
     <div className="grid min-h-full place-items-center bg-background p-6">
-      <div className="flex flex-col items-center gap-4 animate-fade-in">
-        <LogoMark className="size-10 animate-float" />
-        <Spinner className="size-5 text-muted-foreground" label={t('common.loading')} />
-      </div>
+      <CzLoader className="animate-fade-in" label={t('common.loading')} />
     </div>
   );
 }

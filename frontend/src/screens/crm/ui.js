@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { crmApi } from '../../services/crmApi';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { CzLoader } from '../../crm/components/cz-loader';
 import {
   UserPlus, Contact, Briefcase, Handshake, CheckSquare, Calendar, LifeBuoy, StickyNote, MessageSquare, Banknote, FileText, ShoppingCart,
   Package, Repeat, Book, Truck, Clipboard, Box, ScanLine, ChevronRight, AlertCircle, RefreshCw, CreditCard, FileSignature, HardDrive, Timer, ShieldCheck,
@@ -111,9 +112,8 @@ export function Panel({ children, style }) {
 
 export function Loading({ text = 'Loading…' }) {
   return (
-    <View style={ui.center}>
-      <ActivityIndicator color={colors.primary} />
-      <Text style={ui.muted}>{text}</Text>
+    <View style={[ui.center, { paddingVertical: 36 }]}>
+      <CzLoader size="md" label={text} />
     </View>
   );
 }

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">CardFlow</string>
-    <string name="title_activity_main">CardFlow</string>
+    <string name="app_name">Cogniz CRM</string>
+    <string name="title_activity_main">Cogniz CRM</string>
     <string name="package_name">app.cardflow.mobile</string>
     <string name="custom_url_scheme">app.cardflow.mobile</string>
 </resources>
