@@ -2240,3 +2240,7 @@ Storage was already per business (a plan sets the business's space for every mem
 ## D-210 — Every record photo is 4:3, cropped before it is uploaded (2026-12-16)
 
 Product, vehicle and other record photos are saved 4 wide × 3 high so cards, lists, quotes and shares never stretch. A photo of any other shape opens a crop window (computer and phone alike, src/crm/lib/photo-crop.ts): the frame is fixed at 4:3, the person drags and zooms (pinch, wheel, slider; "Fit whole photo" puts the whole picture on white; "Fill the frame"), then saves. Photos already 4:3 go straight up. Saved at most 1600 × 1200 JPEG. Phone photo thumbnails and product cards, and the desktop photo box, show photos at 4:3. Documents and PDFs aren't touched.
+
+## D-211 — The business sidebar's sections look like menu entries (2026-12-16)
+
+The section names were small grey capitals in a long list. Each section is now a full row like the pages above it: a small coloured icon picked from the section's name (Customer journey → people, Products & stock → box, Service → spanner…; any other name gets its first page's icon and a steady colour), the name in normal case, a count badge and an arrow that turns when it opens. A divider separates the sections from Dashboard, Team work, Pipeline and Forecast. Sections still open one at a time; they now slide open, with their pages under a thin guide line, and a closed section holding the page you are on shows a dot. The owner console's sidebar is unchanged.

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Building2, Check, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Crown, LayoutGrid, Plus, Search } from 'lucide-react';
+import { Building2, Check, ChevronRight, ChevronsLeft, ChevronsRight, ChevronsUpDown, Crown, LayoutGrid, Plus, Search } from 'lucide-react';
 import type { Me, NavItem, WorkspaceContext } from '@crm/api/types';
 import { isOwnerSession, workspaceHomePath } from '@crm/auth/session';
 import { LogoMark } from '@crm/components/brand';
@@ -91,6 +91,9 @@ export function SidebarContent({ me, navigation, loading, workspace, workspaceCo
     return lead ? { label: 'New lead', path: `${lead.path}?new=1` } : null;
   })();
   const [openSection, setOpenSection] = useOpenSection(navGroups, location.pathname);
+  // The first named section gets a divider above it, setting the sections apart from the main pages.
+  const firstNamed = navGroups.find((g) => g.name && g.items.some((i) => i.available))?.name;
+  const first = (name: string) => name === firstNamed;
 
   return (
     <div className={cn('flex h-full flex-col bg-sidebar', className)}>
@@ -182,24 +185,37 @@ export function SidebarContent({ me, navigation, loading, workspace, workspaceCo
             // The owner console keeps every section open; a business shows one at a time.
             const open = collapsed || !group.name || !inWorkspace || openSection === group.name;
             return (
-              <div key={group.name ?? 'root'} className={cn(open ? 'mb-4' : 'mb-1', 'last:mb-0')}>
+              <div
+                key={group.name ?? 'root'}
+                className={cn(inWorkspace && group.name && !collapsed ? 'mb-0.5' : open ? 'mb-4' : 'mb-1', 'last:mb-0', inWorkspace && group.name && !collapsed && first(group.name) && 'mt-3 border-t border-border/60 pt-3')}
+              >
                 {group.name && !collapsed && !inWorkspace ? (
                   <p className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">{group.name}</p>
                 ) : group.name && !collapsed ? (
-                  <button
-                    type="button"
-                    onClick={() => setOpenSection(open ? null : group.name)}
-                    aria-expanded={open}
-                    className="group/fold mb-1 flex w-full items-center gap-1 rounded px-2 py-0.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{group.name}</span>
-                    {!open ? <span className="text-[10px] font-medium normal-case tracking-normal text-muted-foreground/70">{items.length}</span> : null}
-                    <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} aria-hidden />
-                  </button>
+                  <SectionHeader
+                    name={group.name}
+                    items={items}
+                    open={open}
+                    here={items.some((i) => isHere(i.path, location.pathname))}
+                    onToggle={() => setOpenSection(open ? null : group.name)}
+                  />
                 ) : group.name && collapsed ? (
                   <div className="mx-2 mb-2 h-px bg-border" />
                 ) : null}
-                {open ? (
+                {group.name && !collapsed && inWorkspace ? (
+                  // Opens and closes smoothly; the pages hang under a guide line (D-211).
+                  <div className={cn('grid transition-[grid-template-rows,opacity] duration-300 ease-out', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+                    <div className="overflow-hidden" ref={(el) => { if (el) { if (open) el.removeAttribute('inert'); else el.setAttribute('inert', ''); } }}>
+                      <ul className="ml-[22px] mt-1 space-y-0.5 border-l border-border/70 pb-1 pl-2">
+                        {items.map((item) => (
+                          <li key={item.key}>
+                            <SidebarLink item={item} collapsed={collapsed} onNavigate={onNavigate} filtered={filteredPaths} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                ) : open ? (
                   <ul className="space-y-0.5">
                     {items.map((item) => (
                       <li key={item.key}>
@@ -241,6 +257,73 @@ export function SidebarContent({ me, navigation, loading, workspace, workspaceCo
         </button>
       </div>
     </div>
+  );
+}
+
+/** Each section's own colour and picture (D-211): by its name, else its first page's icon. */
+const TINTS = [
+  'bg-sky-500/12 text-sky-600 dark:text-sky-300',
+  'bg-violet-500/12 text-violet-600 dark:text-violet-300',
+  'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
+  'bg-amber-500/15 text-amber-600 dark:text-amber-300',
+  'bg-rose-500/12 text-rose-600 dark:text-rose-300',
+  'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300',
+  'bg-teal-500/12 text-teal-600 dark:text-teal-300',
+  'bg-orange-500/12 text-orange-600 dark:text-orange-300',
+  'bg-fuchsia-500/12 text-fuchsia-600 dark:text-fuchsia-300',
+  'bg-cyan-500/12 text-cyan-600 dark:text-cyan-300',
+];
+const SECTION_LOOK: Array<[RegExp, string, number]> = [
+  [/journey|customer(?! care)|contact|people/i, 'users', 0],
+  [/product|stock|inventory|catalog/i, 'package', 7],
+  [/follow/i, 'calendar-clock', 3],
+  [/sales op/i, 'sliders', 5],
+  [/dealer/i, 'store', 6],
+  [/^sales|deal|pipeline|selling/i, 'trending-up', 2],
+  [/care|support|ticket|case/i, 'life-buoy', 4],
+  [/service|workshop|repair/i, 'wrench', 9],
+  [/purchas|vendor|supplier/i, 'truck', 7],
+  [/financ|account(?!$)|billing|payment|money/i, 'banknote', 2],
+  [/analytic|report|insight/i, 'bar-chart-3', 5],
+  [/automat|workflow/i, 'workflow', 8],
+  [/setting|admin|setup/i, 'settings', 9],
+  [/^account$|profile|me$/i, 'id-card', 1],
+  [/operation/i, 'clipboard', 6],
+  [/legal|law|case/i, 'scale', 1],
+  [/market|campaign/i, 'megaphone', 8],
+];
+function sectionLook(name: string, items: NavItem[]) {
+  const hit = SECTION_LOOK.find(([re]) => re.test(name));
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const icon = hit ? navIcon(hit[1]) : navIcon(items[0]?.icon ?? '');
+  const tint = TINTS[(hit ? hit[2] : hash) % TINTS.length]!;
+  return { Icon: icon, tint };
+}
+
+function SectionHeader({ name, items, open, here, onToggle }: { name: string; items: NavItem[]; open: boolean; here: boolean; onToggle: () => void }) {
+  const { Icon, tint } = sectionLook(name, items);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className={cn(
+        'group/fold flex h-9 w-full items-center gap-2.5 rounded-xl px-1.5 text-left text-[13px] font-medium outline-none transition-colors duration-200',
+        'focus-visible:ring-2 focus-visible:ring-primary/40',
+        open ? 'bg-muted/70 text-foreground' : 'text-foreground/75 hover:bg-muted hover:text-foreground'
+      )}
+    >
+      <span className={cn('grid size-6 shrink-0 place-items-center rounded-lg transition-transform duration-200 group-hover/fold:scale-105', tint)}>
+        <Icon className="size-3.5" aria-hidden />
+      </span>
+      <span className={cn('min-w-0 flex-1 truncate', (open || here) && 'font-semibold text-foreground')}>{name}</span>
+      {here && !open ? <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="You are here" /> : null}
+      <span className="min-w-[20px] shrink-0 rounded-full bg-muted px-1.5 text-center text-[11px] font-medium tabular-nums text-muted-foreground group-hover/fold:bg-background">
+        {items.length}
+      </span>
+      <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-300', open && 'rotate-90')} aria-hidden />
+    </button>
   );
 }
 
