@@ -24,7 +24,7 @@ import { LeadApproveDialog } from '@crm/features/owner/lead-approve-dialog';
 import { RecordTimeline } from './record-timeline';
 import { RecordEmails } from './record-emails';
 import { EmailDialog, MergeDialog, RecordFiles, useDuplicates } from './record-extras';
-import { PhotoGallery, photoField } from './photo-gallery';
+import { PhotoGallery, SharedPhotoGallery, photoField } from './photo-gallery';
 import { FieldEditor } from './field-input';
 import { FieldLabel, FieldValue } from './field-value';
 import { fieldIndex, guessTone, humanize, normalizeValue, objectIcon, recordKeys, sameValue, statusOption, useObjectMeta } from './use-object-meta';
@@ -43,6 +43,7 @@ import {
 import { DealWorkspace } from './deal-workspace';
 import { CaseSlaCard, InvoicePaymentsCard, PaymentAllocationsCard, RelationshipsCard, RenewContractButton } from './record-enterprise';
 import { ApplicationBanner } from '@crm/features/owner/application-banner';
+import { RcChip, RcPendingPanel } from './rc-pending';
 
 export function RecordDetailPage({ object }: { object: ObjectKey }) {
   const { id = '' } = useParams();
@@ -350,6 +351,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
       </div>
       {isOwner && (object === 'leads' || object === 'contacts' || object === 'accounts') ? <ApplicationBanner object={object as 'leads' | 'contacts' | 'accounts'} id={id} /> : null}
 
+      <RcPendingPanel object={object} record={record} />
       {/* Header / highlights panel */}
       <Card className="mb-4 overflow-hidden">
         <div className="flex flex-wrap items-start gap-4 px-4 py-4 sm:px-5">
@@ -361,6 +363,7 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight text-foreground sm:text-[22px]">{record.title || t('records.common.untitled')}</h1>
               {status ? <Badge tone={status.tone}>{status.label}</Badge> : null}
+              <RcChip object={object} values={record.values} />
               {isOwner && identityId ? (
                 <Link
                   to={`/crm/owner/users/${encodeURIComponent(identityId)}`}
@@ -540,7 +543,9 @@ function RecordDetailView({ object, id }: { object: ObjectKey; id: string }) {
             {tab === 'details' ? (
               <div className="space-y-3 p-3 sm:p-4">
                 {formError && editing ? <Alert tone="danger">{formError}</Alert> : null}
-                {photoField(meta.fields) ? <PhotoGallery object={object} id={id} field={photoField(meta.fields)!.key} canWrite={canEdit} name={record.title} category={String(record.values?.category ?? '')} /> : null}
+                {object === 'catalog_items' || (object === 'catalog_entries' && record.values?.itemId) ? (
+                  <SharedPhotoGallery object={object} id={id} record={record} canWrite={canEdit} name={record.title} category={String(record.values?.category ?? '')} />
+                ) : photoField(meta.fields) ? <PhotoGallery object={object} id={id} field={photoField(meta.fields)!.key} canWrite={canEdit} name={record.title} category={String(record.values?.category ?? '')} /> : null}
                 {meta.layout.sections.length === 0 ? (
                   <EmptyState
                     icon={LayoutTemplate}

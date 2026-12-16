@@ -79,6 +79,31 @@ export function setUnauthorizedHandler(fn: UnauthorizedHandler | null) {
   onUnauthorized = fn;
 }
 
+/** The numbers a sale needs before it is billed (D-205): what the server asks for. */
+export interface UnitAsk {
+  key: string;
+  kind: 'vehicle' | 'phone';
+  itemId: string;
+  item: string;
+  prefill?: Record<string, string>;
+}
+export interface UnitNumbersRequest {
+  title: string;
+  kind: 'vehicle' | 'phone';
+  invoice?: string;
+  units: UnitAsk[];
+  today: string;
+  message: string;
+  errors: Record<string, string>;
+  previous?: Record<string, string>[];
+}
+/** Shows the popup; resolves with the answers, or null when it is closed. */
+type UnitNumbersAsker = (req: UnitNumbersRequest) => Promise<Record<string, string>[] | null>;
+let askUnitNumbers: UnitNumbersAsker | null = null;
+export function setUnitNumbersAsker(fn: UnitNumbersAsker | null) {
+  askUnitNumbers = fn;
+}
+
 const FALLBACK_MESSAGES: Record<number, string> = {
   0: "Can't reach the server. Check your connection and try again.",
   403: "You don't have access to this.",
@@ -139,6 +164,21 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
     if (err.code === 'csrf_failed' && !retried) {
       await ensureCsrf(true);
       return api<T>(path, opts, true);
+    }
+    // Billing a vehicle or a phone: ask for its numbers, then send the same request again
+    // with them (D-205). Closing the popup leaves things as they were.
+    if (err.code === 'unit_numbers_needed' && askUnitNumbers && err.details) {
+      const sent = opts.headers?.['X-Unit-Numbers'];
+      const answers = await askUnitNumbers({
+        ...(err.details as unknown as Omit<UnitNumbersRequest, 'message' | 'errors' | 'previous'>),
+        message: err.message,
+        errors: err.fieldErrors,
+        previous: sent ? (JSON.parse(decodeURIComponent(sent)) as Record<string, string>[]) : undefined
+      });
+      if (answers) {
+        return api<T>(path, { ...opts, headers: { ...opts.headers, 'X-Unit-Numbers': encodeURIComponent(JSON.stringify(answers)) } }, retried);
+      }
+      throw new ApiError(err.status, 'unit_numbers_cancelled', err.message, err.fieldErrors, err.requestId, undefined, err.details);
     }
     if (res.status === 401 && !path.startsWith('/auth/')) storeSessionToken(null);
     if (res.status === 401 && path !== '/me' && !path.startsWith('/auth/')) {

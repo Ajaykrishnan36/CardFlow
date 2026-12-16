@@ -523,6 +523,9 @@ func upgradeStandardObjects(ctx context.Context, tx pgx.Tx) error {
 	if err := applyObjectUpgrades(ctx, tx, "objects:links-v1", linkUpgrades()); err != nil {
 		return err
 	}
+	if err := applyObjectUpgrades(ctx, tx, "objects:serials-v1", serialUpgrades()); err != nil {
+		return err
+	}
 	if err := applyObjectUpgrades(ctx, tx, "objects:flow-v1", flowUpgrades()); err != nil {
 		return err
 	}

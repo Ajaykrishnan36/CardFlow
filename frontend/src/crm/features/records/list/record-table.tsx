@@ -16,6 +16,7 @@ import { formatMoney } from '@crm/lib/money';
 import { recordHref, useRecordScope, type RecordScope } from '../record-scope';
 
 import { productArt } from '@crm/lib/product-art';
+import { RcChip } from '../rc-pending';
 
 export const COVER_LISTS = new Set(['catalog_items', 'catalog_entries', 'vehicle_stock', 'salon_products', 'property_units']);
 
@@ -159,6 +160,7 @@ export function RecordTable({
                   )}
                   {!compact ? <span className="font-mono text-[11px] text-muted-foreground">{r.code}</span> : null}
                   </div>
+                  <RcChip object={object} values={r.values as Record<string, unknown> | undefined} />
                   </div>
                 </td>
                 {showWorkspace ? (

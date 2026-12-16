@@ -78,6 +78,8 @@ export function documentHtml({ object, record, pricing, business, account }: Pri
   }
   const terms = text(v.terms);
   const notes = text(v.description);
+  // Each vehicle's chassis and engine number, or each phone's IMEI numbers (D-205).
+  const units = text(v.unitNumbers);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(`${title} ${record.code}`)}</title><style>
     @page { size: A4; margin: 16mm 14mm; }
     * { box-sizing: border-box; }
@@ -141,6 +143,7 @@ export function documentHtml({ object, record, pricing, business, account }: Pri
       <tbody>${rows}</tbody>
     </table>
     <table class="totals">${totals.map(([k, val, strong]) => `<tr${strong ? ' class="strong"' : ''}><td>${esc(k)}</td><td>${esc(val)}</td></tr>`).join('')}</table>
+    ${units ? `<div class="block"><div class="label">${/IMEI/.test(units) ? 'Phone details' : 'Vehicle details'}</div>${esc(units).replace(/\n/g, '<br>')}</div>` : ''}
     ${terms ? `<div class="block"><div class="label">Terms</div>${esc(terms)}</div>` : ''}
     ${notes ? `<div class="block"><div class="label">Notes</div>${esc(notes)}</div>` : ''}
     <footer>

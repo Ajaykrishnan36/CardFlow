@@ -3,12 +3,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Banknote, CalendarClock, Eye, FileDown, FileOutput, GitBranch, IndianRupee, Percent, Sparkles, MapPin, Megaphone, Package, Pencil, Plus, Receipt, ShieldCheck, Tag, UserCheck, Users, Wrench, X } from 'lucide-react';
-import { isApiError } from '@crm/api/client';
+import { Banknote, CalendarClock, LayoutGrid, List as ListIcon, Eye, FileDown, FileOutput, GitBranch, IndianRupee, Percent, Sparkles, MapPin, Megaphone, Package, Pencil, Plus, Receipt, ShieldCheck, Tag, UserCheck, Users, Wrench, X } from 'lucide-react';
+import { api as apiCall, isApiError } from '@crm/api/client';
+import { productArt } from '@crm/lib/product-art';
 import { businessApi, commerceApi, type BundleComponent, type PriceBookEntry, type PriceLineInput, type PriceResult } from '@crm/api/endpoints';
 import type { LookupTarget, LookupValue, ObjectKey, RecordRow } from '@crm/api/types';
 import { Alert, Badge, Card, CardHeader } from '@crm/components/ui/card';
 import { Button } from '@crm/components/ui/button';
+import { ConfirmDialog } from '@crm/components/page';
 import { Input } from '@crm/components/ui/input';
 import { Field } from '@crm/components/ui/field';
 import { Checkbox, Select } from '@crm/components/ui/form-controls';
@@ -676,9 +678,33 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
   const key = ['price-entries', code, 'book', record.id];
   const listQ = useQuery({ queryKey: key, queryFn: () => api.entries({ priceBookId: record.id }), enabled: Boolean(code) });
   const [adding, setAdding] = useState(false);
+  // Removing a price asks first (D-205).
+  const [confirming, setConfirming] = useState<PriceBookEntry | null>(null);
   const [q, setQ] = useState('');
+  // List or photo cards, remembered on this device (D-205).
+  const [view, setView] = useState<'list' | 'cards'>(() => (localStorage.getItem('crm.priceBookView') === 'cards' ? 'cards' : 'list'));
+  const pick = (v: 'list' | 'cards') => {
+    setView(v);
+    try {
+      localStorage.setItem('crm.priceBookView', v);
+    } catch {
+      /* private window */
+    }
+  };
+  const itemIds = Array.from(new Set((listQ.data?.data ?? []).map((e) => e.itemId).filter(Boolean)));
+  const covers = useQuery({
+    queryKey: ['covers', scope.prefix, 'catalog_items', itemIds.join(',')],
+    enabled: itemIds.length > 0,
+    staleTime: 300_000,
+    queryFn: () =>
+      apiCall<{ data: Record<string, string>; thumbs?: Record<string, string>; previews?: Record<string, string> }>(
+        `${scope.prefix}/mobile/covers?object=catalog_items&ids=${itemIds.slice(0, 100).join(',')}`
+      )
+  });
+  const coverOf = (itemId: string) =>
+    covers.data?.previews?.[itemId] || covers.data?.thumbs?.[itemId] || (covers.data?.data?.[itemId] ? scope.api.fileUrl(covers.data.data[itemId], true) : undefined);
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
-  const remove = useMutation({ mutationFn: (id: string) => api.deleteEntry(id), onSuccess: () => { toast.success('Price removed'); refresh(); }, onError: (e) => toast.error(firstError(e)) });
+  const remove = useMutation({ mutationFn: (id: string) => api.deleteEntry(id), onSuccess: () => { toast.success('Price removed'); setConfirming(null); refresh(); }, onError: (e) => toast.error(firstError(e)) });
   if (!code) return null;
   const all = listQ.data?.data ?? [];
   const rows = all.filter((e) => !q || `${e.item ?? ''} ${e.sku ?? ''}`.toLowerCase().includes(q.toLowerCase()));
@@ -709,13 +735,63 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
             {!bookActive ? <> · <span className="font-medium text-danger">this book is switched off</span></> : null}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {all.length > 6 ? <Input className="h-8 w-48 text-[13px]" placeholder="Find a product…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a product" /> : null}
+          {all.length ? (
+            <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="View">
+              <button type="button" onClick={() => pick('list')} aria-pressed={view === 'list'}
+                className={cn('inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium', view === 'list' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                <ListIcon className="size-3.5" aria-hidden /> List
+              </button>
+              <button type="button" onClick={() => pick('cards')} aria-pressed={view === 'cards'}
+                className={cn('inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium', view === 'cards' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                <LayoutGrid className="size-3.5" aria-hidden /> Cards
+              </button>
+            </div>
+          ) : null}
           {canManage ? <Button size="sm" onClick={() => setAdding(true)}><Plus /> Add a price</Button> : null}
         </div>
       </div>
       {listQ.isLoading ? <Loading /> : all.length === 0 ? (
         <Empty>This price book has no prices yet. Add the products and services it covers.</Empty>
+      ) : view === 'cards' ? (
+        <ul className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" aria-label="Prices">
+          {rows.map((e) => {
+            const save = e.listPrice > e.unitPrice ? e.listPrice - e.unitPrice : 0;
+            const w = when(e);
+            const img = coverOf(e.itemId);
+            return (
+              <li key={e.id} className="group overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
+                <Link to={recordHref(scope, 'catalog_items', e.itemId)} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                    <img src={img || productArt({ name: e.item ?? '', category: '', label: false })} alt={e.item ?? ''} loading="lazy"
+                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                    <span className="absolute left-2 top-2"><Badge tone={w.tone}>{w.text}</Badge></span>
+                    {save > 0 ? <span className="absolute right-2 top-2 rounded-full bg-success px-2 py-0.5 text-[11px] font-semibold text-white">{((save / e.listPrice) * 100).toFixed(0)}% off</span> : null}
+                  </div>
+                  <div className="space-y-1 p-3">
+                    <p className="line-clamp-2 min-h-[2.5rem] text-[14px] font-semibold leading-5 text-foreground">{e.item}</p>
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-lg font-bold tabular-nums text-foreground">{formatMoney(e.unitPrice, e.currency)}</span>
+                      {save > 0 ? <span className="text-xs tabular-nums text-muted-foreground line-through">{formatMoney(e.listPrice, e.currency)}</span> : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {save > 0 ? <span className="text-success">Saves {formatMoney(save, e.currency)} · </span> : null}
+                      {e.maxDiscountPercent ? `Up to ${Number(e.maxDiscountPercent)}% more off` : 'No discount limit'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{fmtDay(e.validFrom)} – {e.validTo ? fmtDay(e.validTo) : 'no end date'}{e.sku ? ` · ${e.sku}` : ''}</p>
+                  </div>
+                </Link>
+                {canManage ? (
+                  <div className="flex justify-end border-t px-2 py-1">
+                    <RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => setConfirming(e)} />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+          {rows.length === 0 ? <li className="text-muted-foreground">No product matches “{q}”.</li> : null}
+        </ul>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-[13px]">
@@ -737,9 +813,14 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
                 return (
                   <tr key={e.id} className="group hover:bg-muted/30">
                     <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                      <img src={coverOf(e.itemId) || productArt({ name: e.item ?? '', category: '', label: false })} alt="" loading="lazy" className="size-10 shrink-0 rounded-md border object-cover" />
+                      <div className="min-w-0">
                       <Link to={recordHref(scope, 'catalog_items', e.itemId)} className="font-medium text-foreground hover:text-primary hover:underline">{e.item}</Link>
                       {Number(e.minQuantity) > 1 ? <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">when buying {Number(e.minQuantity)}+</span> : null}
                       {e.sku ? <span className="block font-mono text-[11px] text-muted-foreground">{e.sku}</span> : null}
+                      </div>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{formatMoney(e.listPrice, e.currency)}</td>
                     <td className="px-3 py-2.5 text-right text-[14px] font-semibold tabular-nums text-foreground">{formatMoney(e.unitPrice, e.currency)}</td>
@@ -753,7 +834,7 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
                       <span className="whitespace-nowrap">{fmtDay(e.validFrom)} – {e.validTo ? fmtDay(e.validTo) : 'no end date'}</span>
                       <span className="block"><Badge tone={w.tone}>{w.text}</Badge></span>
                     </td>
-                    {canManage ? <td className="pr-2"><RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => remove.mutate(e.id)} /></td> : null}
+                    {canManage ? <td className="pr-2"><RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => setConfirming(e)} /></td> : null}
                   </tr>
                 );
               })}
@@ -763,6 +844,16 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
         </div>
       )}
       {adding ? <EntryDialog mode="book" record={record} baseCurrency={listQ.data?.base ?? 'INR'} onClose={() => setAdding(false)} onDone={refresh} /> : null}
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        onOpenChange={(o) => (o ? null : setConfirming(null))}
+        tone="danger"
+        title={confirming ? `Remove ${confirming.item ?? 'this product'} from ${record.title || 'this price book'}?` : ''}
+        body="New quotes that use this price book will take the product's catalog price instead. Quotes already made keep their prices."
+        confirmLabel="Remove"
+        loading={remove.isPending}
+        onConfirm={() => confirming && remove.mutate(confirming.id)}
+      />
     </Card>
   );
 }
@@ -775,8 +866,10 @@ export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; reco
   const key = ['price-entries', code, mode, record.id];
   const listQ = useQuery({ queryKey: key, queryFn: () => api.entries(mode === 'book' ? { priceBookId: record.id } : { itemId: record.id }), enabled: Boolean(code) });
   const [adding, setAdding] = useState(false);
+  // Removing a price asks first (D-205).
+  const [confirming, setConfirming] = useState<PriceBookEntry | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
-  const remove = useMutation({ mutationFn: (id: string) => api.deleteEntry(id), onSuccess: () => { toast.success('Price removed'); refresh(); }, onError: (e) => toast.error(firstError(e)) });
+  const remove = useMutation({ mutationFn: (id: string) => api.deleteEntry(id), onSuccess: () => { toast.success('Price removed'); setConfirming(null); refresh(); }, onError: (e) => toast.error(firstError(e)) });
   if (!code) return null;
   const all = listQ.data?.data ?? [];
   // On a product, the prices that apply today come first; a stopped plan's or an expired
@@ -808,7 +901,7 @@ export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; reco
                 <span className="font-medium">{formatMoney(e.unitPrice, e.currency)}</span>
                 {e.listPrice > e.unitPrice ? <span className="block text-xs text-muted-foreground line-through">{formatMoney(e.listPrice, e.currency)}</span> : null}
               </span>
-              {canManage ? <RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => remove.mutate(e.id)} /> : null}
+              {canManage ? <RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => setConfirming(e)} /> : null}
             </li>
           ))}
         </ul>
@@ -829,6 +922,16 @@ export function PriceEntriesCard({ mode, record }: { mode: 'book' | 'item'; reco
         </details>
       ) : null}
       {adding ? <EntryDialog mode={mode} record={record} baseCurrency={listQ.data?.base ?? 'INR'} onClose={() => setAdding(false)} onDone={refresh} /> : null}
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        onOpenChange={(o) => (o ? null : setConfirming(null))}
+        tone="danger"
+        title={confirming ? `Remove ${mode === 'book' ? (confirming.item ?? 'this product') : (record.title || 'this product')} from ${mode === 'book' ? (record.title || 'this price book') : (confirming.priceBook ?? 'this price book')}?` : ''}
+        body="New quotes that use this price book will take the product's catalog price instead. Quotes already made keep their prices."
+        confirmLabel="Remove"
+        loading={remove.isPending}
+        onConfirm={() => confirming && remove.mutate(confirming.id)}
+      />
     </Panel>
   );
 }

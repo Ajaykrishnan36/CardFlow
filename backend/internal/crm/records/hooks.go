@@ -83,6 +83,9 @@ func (h *Handler) afterSave(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 			return after, nil
 		}
 		return h.opsSaved(ctx, tx, ws, spec, a, op, before, after)
+	case "assets":
+		// The RC number entered on the vehicle closes its RC follow-up (D-205).
+		return h.assetRCSaved(ctx, tx, ws, a, op, before, after)
 	case "accounts":
 		return after, h.noLoop(ctx, tx, ws, op, after, "accounts", "parent_account_id", "parentAccountId", "An account can't be placed under itself or under one of its own child accounts.")
 	case "contacts":
@@ -93,6 +96,12 @@ func (h *Handler) afterSave(ctx context.Context, tx pgx.Tx, ws uuid.UUID, spec *
 		}
 		return h.paymentSaved(ctx, tx, ws, a, op, before, after)
 	case "invoices":
+		// Billing a vehicle or a phone asks for its numbers first (D-205).
+		if a.Source != sourcePayments && op != "delete" {
+			if after, err = h.invoiceNumbersGate(ctx, tx, ws, a, op, before, after); err != nil {
+				return nil, err
+			}
+		}
 		if a.Source == sourcePayments {
 			return after, nil
 		}

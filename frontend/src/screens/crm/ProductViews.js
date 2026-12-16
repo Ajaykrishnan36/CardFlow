@@ -157,6 +157,82 @@ export function ProductPrices({ itemId }) {
   );
 }
 
+/**
+ * A price book's prices on the phone (D-205): every product with its offer price, MRP and
+ * what the customer saves — as a list or as photo cards (remembered on this device).
+ */
+export function PriceBookPrices({ priceBookId, onOpenItem }) {
+  const { activeCode, currency } = useCrm();
+  const [list, setList] = useState(null);
+  const [view, setView] = useState(() => {
+    try {
+      return localStorage.getItem('crm.priceBookView') === 'cards' ? 'cards' : 'list';
+    } catch (e) {
+      return 'list';
+    }
+  });
+  useEffect(() => {
+    crmApi.bookEntries(activeCode, priceBookId).then(setList).catch(() => setList([]));
+  }, [activeCode, priceBookId]);
+  const items = useMemo(() => (list || []).map((e) => ({ id: e.itemId, title: e.item })), [list]);
+  const covers = useCovers('catalog_items', view === 'cards' ? items : []);
+  const pick = (v) => {
+    setView(v);
+    try {
+      localStorage.setItem('crm.priceBookView', v);
+    } catch (e) {
+      /* private window */
+    }
+  };
+  if (!list) return <Text style={styles.muted}>Loading prices…</Text>;
+  if (!list.length) return <Text style={styles.muted}>This price book has no prices yet.</Text>;
+  const off = (e) => (e.listPrice > e.unitPrice ? e.listPrice - e.unitPrice : 0);
+  return (
+    <View style={{ marginTop: spacing.md }}>
+      <View style={styles.pbHead}>
+        <Text style={styles.pbTitle}>{list.length} {list.length === 1 ? 'price' : 'prices'}</Text>
+        <View style={styles.pbToggle}>
+          {[['list', 'List'], ['cards', 'Cards']].map(([k, label]) => (
+            <TouchableOpacity key={k} onPress={() => pick(k)} style={[styles.pbBtn, view === k && styles.pbBtnOn]} accessibilityState={{ selected: view === k }}>
+              <Text style={[styles.pbBtnText, view === k && styles.pbBtnTextOn]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+      {view === 'cards' ? (
+        <View style={styles.pbGrid}>
+          {list.map((e) => (
+            <TouchableOpacity key={e.id} style={styles.card} activeOpacity={0.85} onPress={() => onOpenItem?.(e.itemId)}>
+              <AuthImage fileId={covers[e.itemId]} style={styles.photo} art={covers[e.itemId] === undefined ? undefined : { name: e.item, label: false }} />
+              <Text style={styles.name} numberOfLines={2}>{e.item}</Text>
+              <Text style={styles.price}>{money(e.unitPrice, e.currency || currency)}</Text>
+              {off(e) > 0 ? (
+                <Text style={styles.pbSave}>
+                  <Text style={styles.pbStrike}>{money(e.listPrice, e.currency || currency)}</Text> · {Math.round((off(e) / e.listPrice) * 100)}% off
+                </Text>
+              ) : null}
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.box}>
+          {list.map((e) => (
+            <TouchableOpacity key={e.id} style={styles.line} onPress={() => onOpenItem?.(e.itemId)}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.lineTitle} numberOfLines={1}>{e.item}</Text>
+                <Text style={styles.lineSub}>
+                  {[off(e) > 0 ? `MRP ${money(e.listPrice, e.currency || currency)} · saves ${money(off(e), e.currency || currency)}` : 'MRP price', e.validTo ? `till ${e.validTo}` : ''].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <Text style={styles.linePrice}>{money(e.unitPrice, e.currency || currency)}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** Stock pill: how many are in stock, booked and so on (vehicles, or stock lots). */
 export function ProductStock({ itemId, onOpenList }) {
   const { activeCode, has } = useCrm();
@@ -186,6 +262,16 @@ export function ProductStock({ itemId, onOpenList }) {
 }
 
 const styles = StyleSheet.create({
+  pbHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  pbTitle: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  pbToggle: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 2 },
+  pbBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 6 },
+  pbBtnOn: { backgroundColor: colors.primary },
+  pbBtnText: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
+  pbBtnTextOn: { color: '#fff' },
+  pbGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  pbSave: { fontSize: 11.5, color: colors.success, marginTop: 2 },
+  pbStrike: { textDecorationLine: 'line-through', color: colors.textMuted },
   card: { width: '48%', backgroundColor: colors.bgCard, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: 8, marginBottom: 10 },
   photo: { width: '100%', height: 118, borderRadius: 10 },
   name: { fontSize: 13.5, fontWeight: '700', color: colors.textPrimary, marginTop: 8, minHeight: 34 },

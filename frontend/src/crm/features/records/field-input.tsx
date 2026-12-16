@@ -13,6 +13,7 @@ import { isoToLocalInput, localInputToIso } from './use-object-meta';
 import { canLookup, useRecordScope } from './record-scope';
 import { RichTextEditor } from '@crm/components/rich-text';
 import { CURRENCIES, currencySymbol, defaultCurrency, DIAL_CODES, splitPhone } from '@crm/lib/money';
+import { ColourPicker, isColoursField } from './colour-picker';
 
 interface ControlProps {
   id?: string;
@@ -54,6 +55,8 @@ export function FieldInput({ field, value, onChange, lookupLabel, links, disable
       onChange={(e) => onChange(e.target.value)}
     />
   );
+
+  if (isColoursField(field)) return <ColourPicker value={value} onChange={(v) => onChange(v)} disabled={disabled} />;
 
   switch (field.type) {
     case 'email':

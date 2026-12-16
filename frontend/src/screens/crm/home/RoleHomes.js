@@ -137,6 +137,39 @@ function Agenda({ items, industry, onOpenRecord, onOpenList }) {
 
 // ---------------- Owner ----------------
 
+/** Vehicles sold whose RC number isn't in yet (D-205); tapping one opens the vehicle. */
+function RcPendingCard({ code, onOpenRecord, onOpenList, refreshKey }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let live = true;
+    if (code) crmApi.rcPending(code).then((r) => live && setData(r)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [code, refreshKey]);
+  if (!data || !data.count) return null;
+  const fmt = (d) => {
+    if (!d) return 'no date';
+    const t = new Date(`${d}T00:00:00`);
+    return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  };
+  return (
+    <>
+      <SectionHead title={`RC pending · ${data.count}${data.overdue ? ` · ${data.overdue} late` : ''}`} action="All" onAction={() => onOpenList('vehicle_registrations')} />
+      {data.items.slice(0, 4).map((r) => (
+        <ActionRow
+          key={r.registrationId}
+          title={r.vehicle}
+          subtitle={[r.customer, r.owner ? `With ${r.owner}` : ''].filter(Boolean).join(' · ')}
+          action={r.overdue ? `Late · ${fmt(r.dueDate)}` : r.dueDate ? `By ${fmt(r.dueDate)}` : "No date set"}
+          actionTone={r.overdue ? 'danger' : 'primary'}
+          onPress={() => (r.assetId ? onOpenRecord('assets', r.assetId) : onOpenRecord('vehicle_registrations', r.registrationId))}
+        />
+      ))}
+    </>
+  );
+}
+
 export function OwnerHome(props) {
   const { onOpenList, onOpenRecord, onOpenWork, onOpenApprovals, onStart, industry } = props;
   const { user } = useAuth();
@@ -217,6 +250,8 @@ export function OwnerHome(props) {
             </>
           ) : null}
 
+          <RcPendingCard code={activeCode} onOpenRecord={onOpenRecord} onOpenList={onOpenList} refreshKey={key} />
+
           <Agenda items={data.agenda} industry={industry} onOpenRecord={onOpenRecord} onOpenList={onOpenList} />
           {!isHidden(layout, 'section:start') ? <View style={{ marginTop: spacing.lg }}><GettingStartedCard code={activeCode} onGo={onStart} /></View> : null}
           <MyTodayCard code={activeCode} onOpenRecord={onOpenRecord} refreshKey={key} />
@@ -294,6 +329,8 @@ export function AdminHome(props) {
               <ApprovalRows items={data.approvals.items} onOpenRecord={onOpenRecord} onDone={reload} />
             </>
           ) : null}
+
+          <RcPendingCard code={activeCode} onOpenRecord={onOpenRecord} onOpenList={onOpenList} refreshKey={key} />
 
           <Agenda items={data.agenda} industry={industry} onOpenRecord={onOpenRecord} onOpenList={onOpenList} />
           <MyTodayCard code={activeCode} onOpenRecord={onOpenRecord} refreshKey={key} />
@@ -376,6 +413,7 @@ export function SalesHome(props) {
               onPress={() => onOpenRecord(it.kind, it.id)}
               onAction={() => (it.phone ? Linking.openURL(`tel:${String(it.phone).replace(/[^\d+]/g, '')}`) : onOpenRecord(it.kind, it.id))} />
           ))}
+          <RcPendingCard code={activeCode} onOpenRecord={onOpenRecord} onOpenList={onOpenList} refreshKey={key} />
           <Agenda items={data.agenda} industry={props.industry} onOpenRecord={onOpenRecord} onOpenList={onOpenList} />
         </>
       )}
@@ -476,6 +514,7 @@ export function ServiceHome(props) {
               ) : null}
             </>
           ) : null}
+          <RcPendingCard code={activeCode} onOpenRecord={onOpenRecord} onOpenList={onOpenList} refreshKey={key} />
           <Agenda items={data.agenda} industry={industry} onOpenRecord={onOpenRecord} onOpenList={onOpenList} />
           <MyTodayCard code={activeCode} onOpenRecord={onOpenRecord} refreshKey={key} />
         </>

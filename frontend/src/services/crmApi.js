@@ -46,6 +46,7 @@ export const crmApi = {
 
   context: (code) => crm(`${w(code)}/context`),
   summary: (code, params) => crm(`${w(code)}/dashboard/summary${qs(params)}`),
+  rcPending: (code) => crm(`${w(code)}/rc-pending`),
   work: (code, member) => crm(`${w(code)}/work${qs({ days: 7, member })}`),
 
   meta: (code, object) => crm(`${w(code)}/crm/meta/${object}`),
@@ -94,6 +95,7 @@ export const crmApi = {
   billing: (code) => crm(`${w(code)}/billing`),
   whatsapp: (code) => crm(`${w(code)}/whatsapp`),
   setTarget: (code, body) => crm(`${w(code)}/mobile/targets`, { method: 'PUT', body }),
+  bookEntries: (code, priceBookId) => crm(`${w(code)}/price-book-entries${qs({ priceBookId })}`).then((r) => r.data || []),
   priceEntries: (code, itemId) => crm(`${w(code)}/price-book-entries${qs({ itemId })}`).then((r) => r.data || []),
   savePriceEntry: (code, body) => crm(`${w(code)}/price-book-entries`, { method: 'POST', body }),
   files: (code, object, id) => crm(`${w(code)}/crm/${object}/${encodeURIComponent(id)}/files`).then((r) => (r.data || []).map(rememberFile)),

@@ -409,7 +409,27 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
         </View>
       );
     }
-    if (f.type === 'select' || f.type === 'multiselect') {
+    if (f.key === 'colours' && (f.type === 'text' || f.type === 'textarea')) {
+      // Tap the colours the model comes in (D-205); stored as "Red, Black, Blue".
+      const picked = String(v || '').split(/[,/|]/).map((x) => x.trim()).filter(Boolean);
+      const has = (n) => picked.some((p) => p.toLowerCase() === n.toLowerCase());
+      const names = [...COLOUR_LIST.map((c) => c[0]), ...picked.filter((p) => !COLOUR_LIST.some((c) => c[0].toLowerCase() === p.toLowerCase()))];
+      control = (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {names.map((n) => {
+            const on = has(n);
+            const hex = COLOUR_LIST.find((c) => c[0] === n)?.[1] || '#9CA3AF';
+            return (
+              <TouchableOpacity key={n} onPress={() => { const next = on ? picked.filter((p) => p.toLowerCase() !== n.toLowerCase()) : [...picked, n]; set(f.key, next.length ? next.join(', ') : null); }}
+                style={[styles.colourChip, on && { borderColor: colors.primary, backgroundColor: colors.primarySoft || colors.bgMuted }]} accessibilityState={{ selected: on }}>
+                <View style={[styles.colourDot, { backgroundColor: hex }]} />
+                <Text style={[styles.colourText, on && { color: colors.textPrimary, fontWeight: '700' }]}>{n}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      );
+    } else if (f.type === 'select' || f.type === 'multiselect') {
       const multi = f.type === 'multiselect';
       const shown = multi ? (v || []).map((x) => f.options?.find((o) => o.value === x)?.label || x).join(', ') : f.options?.find((o) => o.value === v)?.label || (v ? humanize(v) : '');
       control = (
@@ -532,7 +552,12 @@ export function RecordFormScreen({ object, id, initialValues, initialLookups, on
   );
 }
 
+const COLOUR_LIST = [['Black', '#111827'], ['White', '#F9FAFB'], ['Grey', '#6B7280'], ['Matt Grey', '#4B5563'], ['Silver', '#C0C4CC'], ['Red', '#DC2626'], ['Maroon', '#7F1D1D'], ['Orange', '#EA580C'], ['Yellow', '#FACC15'], ['Green', '#16A34A'], ['Blue', '#2563EB'], ['Navy Blue', '#1E3A8A'], ['Brown', '#78350F'], ['Gold', '#CA8A04']];
+
 const styles = StyleSheet.create({
+  colourChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
+  colourDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: 'rgba(0,0,0,0.15)' },
+  colourText: { fontSize: 12.5, color: colors.textSecondary },
   screen: { flex: 1, backgroundColor: colors.bgCard },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   back: { width: 32, height: 32, justifyContent: 'center' },

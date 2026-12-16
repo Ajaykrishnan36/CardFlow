@@ -161,7 +161,7 @@ func New(d Deps) (http.Handler, *crm.Module) {
 	r.Use(cors.Handler(cors.Options{
 		AllowOriginFunc:  originAllowed(d.Cfg),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "Idempotency-Key", "X-CSRF-Token", "X-Session-Transport", "X-Requested-With", "Accept"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "Idempotency-Key", "X-CSRF-Token", "X-Session-Transport", "X-Requested-With", "Accept", "X-Unit-Numbers"},
 		ExposedHeaders:   []string{"X-Session-Token", "Retry-After", "X-Request-Id"},
 		AllowCredentials: false,
 		MaxAge:           300,

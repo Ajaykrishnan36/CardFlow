@@ -809,29 +809,122 @@ func (h *Handler) handleCovers(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, id)
 		}
 	}
-	out := map[string]string{}
-	// thumbs/previews: the cover's live links (D-197), so a list can show it without signing in.
-	thumbs, previews := map[string]string{}, map[string]string{}
-	exp := linkExpiry(time.Now())
-	if len(ids) > 0 {
-		rows, err := h.store.Pool.Query(r.Context(), `SELECT DISTINCT ON (f.record_id) f.record_id::text, f.id::text FROM crm.files f
-			WHERE f.workspace_id = $1 AND f.object_key = $2 AND f.record_id = ANY($3) AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'
-			ORDER BY f.record_id, f.is_cover DESC, (COALESCE(f.field_key, '') = 'photos') DESC, f.created_at`, sc.WS, object, ids)
+	// One bike, one picture (D-205): the product's photos are the master. A catalog entry or a
+	// stock vehicle shows its product's photo, and its own only when the product has none; a
+	// product without photos borrows its catalog entry's; a customer's vehicle shows its own
+	// photo, else the product's.
+	out, err := h.coverFiles(r.Context(), sc.WS, object, ids)
+	if err != nil {
+		shared.WriteError(w, r, err)
+		return
+	}
+	items := map[uuid.UUID]uuid.UUID{}
+	switch object {
+	case "catalog_entries", "vehicle_stock", "assets":
+		rows, err := h.store.Pool.Query(r.Context(), `SELECT id, custom->>'itemId' FROM crm.object_records
+			WHERE workspace_id = $1 AND object_key = $2 AND id = ANY($3) AND custom->>'itemId' IS NOT NULL`, sc.WS, object, ids)
 		if err != nil {
 			shared.WriteError(w, r, err)
 			return
 		}
+		itemIDs := []uuid.UUID{}
 		for rows.Next() {
-			var rec, file string
-			if rows.Scan(&rec, &file) == nil {
-				out[rec] = file
-				thumbs[rec] = h.fileURL(file, linkModeThumb, exp)
-				previews[rec] = h.fileURL(file, linkModePreview, exp)
+			var rec uuid.UUID
+			var item string
+			if rows.Scan(&rec, &item) == nil {
+				if iid, err := uuid.Parse(item); err == nil {
+					items[rec] = iid
+					itemIDs = append(itemIDs, iid)
+				}
 			}
 		}
 		rows.Close()
+		fromItem, err := h.coverFiles(r.Context(), sc.WS, "catalog_items", itemIDs)
+		if err != nil {
+			shared.WriteError(w, r, err)
+			return
+		}
+		fromEntry, _ := h.entryCovers(r.Context(), sc.WS, itemIDs)
+		for rec, iid := range items {
+			pick := fromItem[iid.String()]
+			if pick == "" && object != "catalog_entries" {
+				pick = fromEntry[iid.String()]
+			}
+			if pick != "" && (object != "assets" || out[rec.String()] == "") {
+				out[rec.String()] = pick
+			}
+		}
+	case "catalog_items":
+		fromEntry, err := h.entryCovers(r.Context(), sc.WS, ids)
+		if err != nil {
+			shared.WriteError(w, r, err)
+			return
+		}
+		for _, id := range ids {
+			if out[id.String()] == "" && fromEntry[id.String()] != "" {
+				out[id.String()] = fromEntry[id.String()]
+			}
+		}
+	}
+	// thumbs/previews: the cover's live links (D-197), so a list can show it without signing in.
+	thumbs, previews := map[string]string{}, map[string]string{}
+	exp := linkExpiry(time.Now())
+	for rec, file := range out {
+		thumbs[rec] = h.fileURL(file, linkModeThumb, exp)
+		previews[rec] = h.fileURL(file, linkModePreview, exp)
 	}
 	shared.WriteJSON(w, http.StatusOK, map[string]any{"data": out, "thumbs": thumbs, "previews": previews})
+}
+
+// coverFiles: each record's own cover photo — its chosen cover, else the first of its photo
+// field, else its first image.
+func (h *Handler) coverFiles(ctx context.Context, ws uuid.UUID, object string, ids []uuid.UUID) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := h.store.Pool.Query(ctx, `SELECT DISTINCT ON (f.record_id) f.record_id::text, f.id::text FROM crm.files f
+		WHERE f.workspace_id = $1 AND f.object_key = $2 AND f.record_id = ANY($3) AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'
+		ORDER BY f.record_id, f.is_cover DESC, (COALESCE(f.field_key, '') = 'photos') DESC, f.created_at`, ws, object, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rec, file string
+		if rows.Scan(&rec, &file) == nil {
+			out[rec] = file
+		}
+	}
+	return out, rows.Err()
+}
+
+// entryCovers: for each product, the cover photo of its catalog entry (the newest entry with one).
+func (h *Handler) entryCovers(ctx context.Context, ws uuid.UUID, itemIDs []uuid.UUID) (map[string]string, error) {
+	out := map[string]string{}
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	keys := make([]string, len(itemIDs))
+	for i, id := range itemIDs {
+		keys[i] = id.String()
+	}
+	rows, err := h.store.Pool.Query(ctx, `SELECT DISTINCT ON (e.custom->>'itemId') e.custom->>'itemId', f.id::text
+		FROM crm.object_records e JOIN crm.files f ON f.record_id = e.id AND f.workspace_id = e.workspace_id AND f.object_key = 'catalog_entries'
+		WHERE e.workspace_id = $1 AND e.object_key = 'catalog_entries' AND e.deleted_at IS NULL AND e.custom->>'itemId' = ANY($2)
+		  AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'
+		ORDER BY e.custom->>'itemId', e.updated_at DESC, f.is_cover DESC, (COALESCE(f.field_key, '') = 'photos') DESC, f.created_at`, ws, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item, file string
+		if rows.Scan(&item, &file) == nil {
+			out[item] = file
+		}
+	}
+	return out, rows.Err()
 }
 
 // coverImage: a record's cover photo — the first image of its photo field, else its first

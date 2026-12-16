@@ -80,7 +80,11 @@ func TestCustomerHappyFlow(t *testing.T) {
 	}
 
 	// The rest: invoice made, paid, deal won.
-	create(t, boss, ws, "payments", map[string]any{"amount": grand - 50000, "paymentDate": today, "status": "paid", "paymentMethod": "upi", "quoteId": q})
+	// Paying in full bills the bike: the app answers the numbers popup (D-205) and resends.
+	pay := map[string]any{"values": map[string]any{"amount": grand - 50000, "paymentDate": today, "status": "paid", "paymentMethod": "upi", "quoteId": q}}
+	asked := call(t, "POST", base+"/crm/payments", boss, pay)
+	want(t, asked, 422, "billing the bike asks for its numbers")
+	want(t, callH(t, "POST", base+"/crm/payments", boss, pay, numbersHeader(map[string]string{"key": "u1", "chassis": "MBLHAW12XTGF00001", "engine": "HA10AGTGF00001", "rcDueDate": today})), 201, "the rest paid")
 	inv := call(t, "GET", base+"/crm/invoices?pageSize=10", boss, nil)
 	if len(inv.list("data")) != 1 {
 		t.Fatalf("one invoice once paid in full: %s", truncate(inv.Raw, 300))

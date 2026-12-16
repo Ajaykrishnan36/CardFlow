@@ -26,6 +26,7 @@ import { GettingStartedPanel } from './getting-started';
 import { AtAGlance } from './at-a-glance';
 import { OfficeCard } from './office-card';
 import { OverviewSection } from './overview';
+import { RcPendingCard } from './rc-pending-card';
 
 /** Set-up records that don't belong on Home's "Recent" cards (D-177): they live in their own pages. */
 const NOT_ON_HOME = new Set<string>(['business_branches', 'consents', 'privacy_requests', 'territories']);
@@ -130,6 +131,7 @@ function DashboardView({ code, workspaceName, readable }: { code: string; worksp
       ) : (
         <div className="space-y-6">
           <OverviewSection code={code} />
+          <RcPendingCard code={code} />
           <AtAGlance code={code} />
           <OfficeCard code={code} />
           {arrange(DASHBOARD_SECTIONS[device].filter((s) => s.key !== 'section:quick'), (s) => s.key, layout).map((s) =>

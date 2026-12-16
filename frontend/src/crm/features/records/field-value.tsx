@@ -11,6 +11,7 @@ import DOMPurify from 'dompurify';
 import { isRichHTML, RichTextView } from '@crm/components/rich-text';
 import { formatMoney } from '@crm/lib/money';
 import { scopedLookupHref, useRecordScope } from './record-scope';
+import { ColourDots, isColoursField } from './colour-picker';
 
 export function EmptyValue() {
   return <span className="text-muted-foreground/60">—</span>;
@@ -113,6 +114,8 @@ export function FieldValue({
   const scope = useRecordScope();
   const value = record.values[field.key];
   if (isEmptyValue(value)) return <EmptyValue />;
+
+  if (isColoursField(field)) return <ColourDots value={value} compact={compact} />;
 
   const linkCls = 'font-medium text-primary hover:underline underline-offset-2';
 

@@ -6,6 +6,7 @@ import { isApiError, setUnauthorizedHandler } from '@crm/api/client';
 import { homeFor, isOwnerSession, meKey, OwnerLoginGate, RedirectIfSignedIn, RequireOwner, RequireSession, useMe } from '@crm/auth/session';
 import { PhoneLayout, usePhoneLayout } from './mobile-shell';
 import { splashDone } from './lib/splash';
+import { UnitNumbersHost } from '@crm/features/records/unit-numbers-dialog';
 // @ts-expect-error — a JavaScript module without type declarations
 import { phoneHandles } from '../navigation/routes';
 import { TooltipProvider } from '@crm/components/ui/menu';
@@ -348,6 +349,7 @@ export function CrmApp() {
           <ThemeController />
           <UnauthorizedBridge />
           <Shell />
+          <UnitNumbersHost />
         </BrowserRouter>
         <Toaster position="bottom-right" richColors closeButton theme={resolvedDark === 'system' ? 'system' : resolvedDark} />
       </TooltipProvider>

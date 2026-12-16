@@ -584,16 +584,27 @@ func (h *Handler) deliverBooking(ctx context.Context, tx pgx.Tx, ws uuid.UUID, a
 		asset["avgDailyKm"] = b.Values["expectedDailyKm"]
 	}
 	clean(asset)
-	assetRow, err := h.createRecord(ctx, tx, ws, specFor("assets"), sys, asset)
-	if err != nil {
-		return nil, err
+	// Billed before delivery: the invoice already made this vehicle (D-205) — it is reused.
+	var assetRow *Row
+	var err2 error
+	if prior := b.id("assetId"); prior != uuid.Nil {
+		delete(asset, "name")
+		assetRow, err2 = h.updateValues(ctx, tx, ws, specFor("assets"), prior, sys, asset, nil, nil)
+	} else {
+		assetRow, err2 = h.createRecord(ctx, tx, ws, specFor("assets"), sys, asset)
+	}
+	if err2 != nil {
+		return nil, err2
 	}
 	assetID := assetRow.ID
 	if err := h.setVehicle(ctx, tx, ws, vehicle.uuid(), map[string]any{"status": "delivered", "assetId": assetID}); err != nil {
 		return nil, err
 	}
 	// Registration starts here; the number is written back to the vehicle when it comes.
-	if specFor("vehicle_registrations") != nil {
+	var haveReg bool
+	_ = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM crm.object_records WHERE workspace_id = $1 AND object_key = 'vehicle_registrations'
+		AND deleted_at IS NULL AND custom->>'assetId' = $2)`, ws, assetID).Scan(&haveReg)
+	if specFor("vehicle_registrations") != nil && !haveReg {
 		reg := map[string]any{"status": "temporary", "ownerId": owner, "assetId": assetID, "bookingId": b.ID,
 			"accountId": b.text("accountId"), "contactId": b.text("contactId"), "hypothecation": b.text("financier")}
 		clean(reg)
@@ -855,6 +866,12 @@ func (h *Handler) registrationSaved(ctx context.Context, tx pgx.Tx, ws uuid.UUID
 			if _, err := h.updateValues(ctx, tx, ws, specFor("assets"), asset, systemActor(sourceDealer), map[string]any{"registrationNumber": reg, "name": name}, nil, nil); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if reg != "" && (op == "create" || before.text("registrationNumber") != reg) {
+		// The RC is in: its follow-up task is done (D-205).
+		if err := h.closeRCTask(ctx, tx, ws, after); err != nil {
+			return nil, err
 		}
 	}
 	if len(set) == 0 {

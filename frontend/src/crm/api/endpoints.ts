@@ -97,6 +97,23 @@ export interface LoginBody {
   workspaceCode?: string;
 }
 
+export interface RcPendingItem {
+  registrationId: string;
+  registration: string;
+  assetId: string;
+  vehicle: string;
+  chassis?: string;
+  customer?: string;
+  dueDate?: string;
+  owner?: string;
+  overdue: boolean;
+}
+export interface RcPending {
+  count: number;
+  overdue: number;
+  items: RcPendingItem[];
+}
+
 export const authApi = {
   login: (body: LoginBody) => api<AuthStep>('/auth/login', { method: 'POST', body: { ...body, tenant: signInTenant() || undefined } }),
   /** Email a 6-digit sign-in code. Always "sent" (never reveals whether the address has an account). */
@@ -292,7 +309,9 @@ export const accessApi = {
 /** The member-facing workspace app at /crm/w/:ws. */
 export const workspaceApi = {
   context: (code: string, app?: string) => api<WorkspaceContext>(`/w/${enc(code)}/context${qs({ app })}`),
-  dashboard: (code: string) => api<WorkspaceDashboard>(`/w/${enc(code)}/dashboard`)
+  dashboard: (code: string) => api<WorkspaceDashboard>(`/w/${enc(code)}/dashboard`),
+  /** Vehicles sold whose RC number isn't in yet (D-205). */
+  rcPending: (code: string) => api<RcPending>(`/w/${enc(code)}/rc-pending`)
 };
 
 /**

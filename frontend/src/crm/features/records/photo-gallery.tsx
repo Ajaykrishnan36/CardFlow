@@ -20,7 +20,34 @@ export function photoField(fields: FieldDef[]): FieldDef | undefined {
   return fields.find((f) => f.type === 'files' && /photo|image|picture/i.test(f.key));
 }
 
-export function PhotoGallery({ object, id, field, canWrite, name, category }: { object: ObjectKey; id: string; field: string; canWrite: boolean; name?: string; category?: string }) {
+/**
+ * One bike, one picture (D-205): a catalog entry's gallery is its product's photos, so the
+ * product, the catalog, the price book and quotes all show the same pictures. When the product
+ * has none yet, the photos found on the other side (`borrow`) are shown instead.
+ */
+export function SharedPhotoGallery({ object, id, record, canWrite, name, category }: { object: ObjectKey; id: string; record: { values: Record<string, unknown> }; canWrite: boolean; name?: string; category?: string }) {
+  const scope = useRecordScope();
+  const itemId = object === 'catalog_entries' && typeof record.values?.itemId === 'string' ? (record.values.itemId as string) : '';
+  const entryQ = useQuery({
+    queryKey: ['photo-entry', scope.prefix, id],
+    enabled: object === 'catalog_items',
+    staleTime: 60_000,
+    queryFn: () =>
+      scope.api.list('catalog_entries', { limit: 1, filter: JSON.stringify({ op: 'and', filters: [{ field: 'itemId', op: 'in', value: [id] }] }) }).then((r) => r.data[0]?.id ?? '')
+  });
+  if (itemId) {
+    return <PhotoGallery object="catalog_items" id={itemId} field="photos" canWrite={canWrite} name={name} category={category}
+      borrow={{ object: 'catalog_entries', id }} note="These are the product’s photos — the product, catalog, price book and quotes all show them." />;
+  }
+  if (object === 'catalog_items') {
+    if (entryQ.isPending) return null;
+    return <PhotoGallery object={object} id={id} field="photos" canWrite={canWrite} name={name} category={category}
+      borrow={entryQ.data ? { object: 'catalog_entries', id: entryQ.data } : undefined} />;
+  }
+  return null;
+}
+
+export function PhotoGallery({ object, id, field, canWrite, name, category, borrow, note }: { object: ObjectKey; id: string; field: string; canWrite: boolean; name?: string; category?: string; borrow?: { object: ObjectKey; id: string }; note?: string }) {
   const scope = useRecordScope();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -31,8 +58,19 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
   // the same order the phone uses for the cover.
   const images = [...(q.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).filter((f) => f.contentType.startsWith('image/') && f.contentType !== 'image/svg+xml' && (!f.field || f.field === field));
   // The chosen cover (D-197) leads; then the photo field's images, then the rest.
-  const photos = [...images.filter((f) => f.isCover), ...images.filter((f) => !f.isCover && f.field === field), ...images.filter((f) => !f.isCover && !f.field)];
+  const own = [...images.filter((f) => f.isCover), ...images.filter((f) => !f.isCover && f.field === field), ...images.filter((f) => !f.isCover && !f.field)];
+  const borrowQ = useQuery({
+    queryKey: borrow ? [...recordKeys.detail(scope.prefix, borrow.object, borrow.id), 'files'] : ['no-borrow'],
+    enabled: Boolean(borrow) && q.isSuccess && own.length === 0,
+    queryFn: () => scope.api.files(borrow!.object, borrow!.id)
+  });
+  const borrowed = own.length ? [] : [...(borrowQ.data ?? [])]
+    .filter((f) => f.contentType.startsWith('image/') && f.contentType !== 'image/svg+xml')
+    .sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.createdAt.localeCompare(b.createdAt));
+  const photos = own.length ? own : borrowed;
+  const isBorrowed = own.length === 0 && borrowed.length > 0;
   const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['covers'] });
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: recordKeys.detail(scope.prefix, object, id) });
   };
@@ -58,7 +96,7 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
     }
   });
   const add = (list: FileList | null) => {
-    const room = MAX - photos.length;
+    const room = MAX - own.length;
     Array.from(list ?? [])
       .filter((f) => f.type.startsWith('image/'))
       .slice(0, room)
@@ -99,7 +137,7 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
                 <img src={p.thumbUrl || p.previewUrl || scope.api.fileUrl(p.id, true)} alt="" loading="lazy" className="size-full object-cover" />
               </button>
               {i === 0 ? <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">Cover</span> : null}
-              {canWrite && i !== 0 ? (
+              {canWrite && !isBorrowed && i !== 0 ? (
                 <button
                   type="button"
                   onClick={() => makeCover.mutate(p.id)}
@@ -109,7 +147,7 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
                   Set cover
                 </button>
               ) : null}
-              {canWrite ? (
+              {canWrite && !isBorrowed ? (
                 <button
                   type="button"
                   onClick={() => remove.mutate(p.id)}
@@ -121,7 +159,7 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
               ) : null}
             </div>
           ))}
-          {canWrite && photos.length < MAX ? (
+          {canWrite && own.length < MAX ? (
             <button
               type="button"
               onClick={() => input.current?.click()}
@@ -139,7 +177,10 @@ export function PhotoGallery({ object, id, field, canWrite, name, category }: { 
               <input ref={input} type="file" accept="image/*" multiple className="hidden" onChange={(e) => add(e.target.files)} />
             </button>
           ) : null}
-          <p className="w-full text-[12px] text-muted-foreground">Up to {MAX} photos · the first one shows in lists, quotes and WhatsApp shares.</p>
+          <p className="w-full text-[12px] text-muted-foreground">
+            {isBorrowed ? 'Shown from the catalog until the product has its own photos. ' : note ? `${note} ` : ''}
+            Up to {MAX} photos · the first one shows in lists, quotes and WhatsApp shares.
+          </p>
         </div>
       </div>
     </div>

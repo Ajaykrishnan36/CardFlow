@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput, Modal, Linking, RefreshControl, Switch } from 'react-native';
-import { ArrowLeft, Phone, Mail, MessageCircle, Pencil, Trash2, CheckSquare, Calendar, StickyNote, ArrowRightLeft, X, Check, ChevronDown, Plus } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, MessageCircle, Pencil, Trash2, CheckSquare, Calendar, StickyNote, ArrowRightLeft, X, Check, ChevronDown, Plus, FileClock } from 'lucide-react';
 import { colors, spacing, radii, shadows } from '../../theme';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -9,7 +9,7 @@ import { crmApi, errorText, newIdempotencyKey } from '../../services/crmApi';
 import { Row, Panel, SectionTitle, Loading, ErrorBox, StatusPill, iconFor, money, humanize, guessTone } from './ui';
 import { EnterprisePanels } from './EnterprisePanels';
 import { MOBILE_V2 } from '../../navigation/flags';
-import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock } from './ProductViews';
+import { PHOTO_LISTS, ProductTop, ProductPrices, ProductStock, PriceBookPrices } from './ProductViews';
 import { WA_CHAT_OBJECTS, WhatsAppChoice } from './WhatsAppChatScreen';
 import { RecordFilesPanel } from './RecordFilesPanel';
 import { DateInput, LookupSheet } from './RecordFormScreen';
@@ -285,6 +285,64 @@ function TotalRow({ label, value, strong }) {
 }
 
 /** One record: details by page layout, quick actions, related lists, timeline and notes. */
+/** A sold vehicle waiting for its RC (D-205): when it was expected, and the box to enter the number. */
+function RcPanel({ code, object, record, onSaved }) {
+  const [reg, setReg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const v = record?.values || {};
+  const due = typeof v.rcDueDate === 'string' ? v.rcDueDate.slice(0, 10) : '';
+  if (object !== 'assets' || !due || (v.registrationNumber || '').trim()) return null;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const late = due < today;
+  const shown = new Date(`${due}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const save = async () => {
+    const value = reg.trim().toUpperCase();
+    if (value.length < 4) {
+      setErr('Enter the registration number from the RC.');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    try {
+      await crmApi.update(code, object, record.id, { registrationNumber: value }, record.version);
+      onSaved('RC number saved — the follow-up is closed.');
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tone = late ? colors.danger : colors.warning;
+  return (
+    <View style={[rc.box, { borderColor: tone }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <FileClock size={18} color={tone} />
+        <Text style={[rc.title, { color: tone }]}>{late ? 'RC is late' : 'RC pending'}</Text>
+      </View>
+      <Text style={rc.sub}>Expected by {shown}. Enter the registration number when the RC comes.</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+        <TextInput value={reg} onChangeText={(t) => setReg(t.toUpperCase())} placeholder="TN 37 AB 1234" placeholderTextColor={colors.textMuted} autoCapitalize="characters" style={rc.input} />
+        <TouchableOpacity onPress={save} disabled={busy} style={rc.btn}>
+          <Text style={rc.btnText}>{busy ? 'Saving…' : 'Save RC'}</Text>
+        </TouchableOpacity>
+      </View>
+      {err ? <Text style={rc.err}>{err}</Text> : null}
+    </View>
+  );
+}
+
+const rc = StyleSheet.create({
+  box: { marginTop: spacing.md, padding: spacing.md, borderRadius: radii.md, borderWidth: 1, backgroundColor: colors.bgCard },
+  title: { fontSize: 15, fontWeight: '700' },
+  sub: { marginTop: 4, fontSize: 13, color: colors.textSecondary },
+  input: { flex: 1, minWidth: 0, height: 42, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, fontSize: 15, color: colors.textPrimary, backgroundColor: colors.bgMuted },
+  btn: { height: 42, paddingHorizontal: 16, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  btnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  err: { marginTop: 6, fontSize: 13, color: colors.danger, fontWeight: '600' }
+});
+
 export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, onCreateRelated, onOpenCard, onDeleted, onOpenList, onOpenWhatsApp }) {
   const { activeCode, can, has, currency } = useCrm();
   const [meta, setMeta] = useState(null);
@@ -450,6 +508,9 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
             {canEdit && !converted ? <ChevronDown size={14} color={colors.textMuted} /> : null}
           </TouchableOpacity>
         ) : null}
+
+        <RcPanel code={activeCode} object={object} record={record} onSaved={(m) => { flash(m); load(); }} />
+        {object === 'price_books' ? <PriceBookPrices priceBookId={record.id} onOpenItem={(itemId) => onOpenRecord?.('catalog_items', itemId)} /> : null}
 
         {product ? (
           <View style={{ marginTop: spacing.md }}>

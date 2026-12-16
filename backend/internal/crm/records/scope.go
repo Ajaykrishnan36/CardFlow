@@ -190,7 +190,7 @@ func (h *Handler) memberScope(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), scopeKeyT{}, sc)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(withUnitNumbers(r), scopeKeyT{}, sc)))
 	})
 }
 

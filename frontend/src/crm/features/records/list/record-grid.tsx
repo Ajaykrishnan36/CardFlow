@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '@crm/api/client';
 import type { FieldDef, ObjectKey, ObjectMeta, RecordRow } from '@crm/api/types';
 import { Badge } from '@crm/components/ui/card';
+import { RcChip } from '../rc-pending';
 import { cn } from '@crm/lib/utils';
 import { productArt } from '@crm/lib/product-art';
 import { FieldValue } from '../field-value';
@@ -51,6 +52,7 @@ export function RecordGrid({ object, meta, columns, rows, selected, onSelect, bi
               <img src={img || (covers.data || !ids.length ? art : undefined)} alt={r.title} loading="lazy"
                 className={cn('size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]', !img && 'opacity-90')} />
               {st ? <span className="absolute left-2 top-2"><Badge tone={st.tone}>{st.label}</Badge></span> : null}
+              <span className="absolute right-2 top-2"><RcChip object={String(object)} values={r.values} /></span>
               {!img && covers.data ? <span className="absolute bottom-2 left-2 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white">Sample picture</span> : null}
             </div>
             <div className="space-y-1.5 p-3">

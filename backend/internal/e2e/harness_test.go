@@ -193,6 +193,12 @@ func (r resp) list(path ...string) []any {
 // call sends a JSON request. token is a bearer session ("" for anonymous).
 func call(t *testing.T, method, path, token string, body any) resp {
 	t.Helper()
+	return callH(t, method, path, token, body, nil)
+}
+
+// callH is call with extra request headers.
+func callH(t *testing.T, method, path, token string, body any, headers map[string]string) resp {
+	t.Helper()
 	var rd io.Reader
 	body = withTaxID(method, path, body)
 	if body != nil {
@@ -210,6 +216,9 @@ func call(t *testing.T, method, path, token string, body any) resp {
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
