@@ -783,8 +783,15 @@ export function PriceBookTable({ record }: { record: RecordRow }) {
                   </div>
                 </Link>
                 {canManage ? (
-                  <div className="flex justify-end border-t px-2 py-1">
-                    <RemoveButton label="Remove this price" disabled={remove.isPending} onClick={() => setConfirming(e)} />
+                  <div className="border-t px-2 py-1.5">
+                    <button
+                      type="button"
+                      disabled={remove.isPending}
+                      onClick={() => setConfirming(e)}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
+                    >
+                      <X className="size-3.5" aria-hidden /> Remove from price book
+                    </button>
                   </div>
                 ) : null}
               </li>
