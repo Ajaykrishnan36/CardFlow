@@ -165,7 +165,7 @@ func TestAUTH03_SessionStages(t *testing.T) {
 	if s.Ready() || !s.MFAComplete() {
 		t.Fatal("must-change blocks readiness but not MFA completion")
 	}
-	if idleFor(true) != 30*time.Minute || idleFor(false) != 7*24*time.Hour {
+	if idleFor(true) != 30*time.Minute || idleFor(false) != 30*24*time.Hour {
 		t.Fatal("idle timeouts must follow PRD AUTH-03")
 	}
 }

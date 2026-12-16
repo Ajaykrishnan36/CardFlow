@@ -325,7 +325,7 @@ export function WhatsAppChoice({ visible, canBusiness, onBusiness, onPersonal, o
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#EFEAE2' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md, paddingBottom: 10, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md, paddingBottom: 10, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   back: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
   waIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#25D366', alignItems: 'center', justifyContent: 'center' },
   waIconText: { color: '#FFFFFF', fontWeight: '900' },
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
   warn: { fontSize: 12.5, color: colors.danger, backgroundColor: colors.dangerLight, paddingHorizontal: spacing.md, paddingVertical: 8 },
   notice: { backgroundColor: colors.bgCard, padding: spacing.md },
   noticeText: { color: colors.primary, fontWeight: '700', textAlign: 'center' },
-  composer: { backgroundColor: colors.bgCard, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, padding: spacing.sm, paddingBottom: Platform.OS === 'web' ? 'max(8px, env(safe-area-inset-bottom))' : 8 },
+  composer: { backgroundColor: colors.bgCard, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, padding: spacing.sm, paddingBottom: Platform.OS === 'web' ? 'max(8px, var(--cz-in-bottom, var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px))))' : 8 },
   hint: { fontSize: 11.5, color: colors.textSecondary, paddingHorizontal: 4, marginBottom: 6 },
   quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 34, borderRadius: 17, backgroundColor: colors.primaryLight },
@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
   cardName: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, paddingHorizontal: 8, marginTop: 6, minHeight: 34 },
   cardPrice: { fontSize: 14, fontWeight: '800', color: colors.textPrimary, paddingHorizontal: 8, marginTop: 2 },
   cardNote: { fontSize: 10.5, color: colors.textMuted, paddingHorizontal: 8, marginTop: 2 },
-  sheetFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingBottom: Platform.OS === 'web' ? 'max(12px, env(safe-area-inset-bottom))' : 12 },
+  sheetFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingBottom: Platform.OS === 'web' ? 'max(12px, var(--cz-in-bottom, var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px))))' : 12 },
   footText: { fontSize: 13, color: colors.textSecondary },
   sendBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: 22, paddingHorizontal: 18, height: 44 },
   sendBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 }

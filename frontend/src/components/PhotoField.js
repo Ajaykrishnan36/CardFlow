@@ -6,6 +6,7 @@ import { useCrm } from '../context/CrmContext';
 import { crmApi, errorText } from '../services/crmApi';
 import { AuthImage } from './AuthImage';
 import { coverOrder } from '../services/liveLinks';
+import { cropPhotos } from '@crm/lib/photo-crop';
 
 export const MAX_PHOTOS = 8;
 
@@ -46,9 +47,11 @@ export function shrink(file, max = 1600, quality = 0.8) {
 function usePickers(onFiles) {
   const camera = useRef(null);
   const gallery = useRef(null);
-  const handle = (e) => {
-    const files = Array.from(e.target.files || []);
+  const handle = async (e) => {
+    const picked = Array.from(e.target.files || []);
     e.target.value = '';
+    // Every photo is 4:3: any other shape is cropped first (D-210).
+    const files = picked.length ? await cropPhotos(picked) : [];
     if (files.length) onFiles(files);
   };
   const inputs = (
@@ -123,8 +126,9 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
   const swapTarget = useRef(null);
   const swapInput = useRef(null);
   const swap = async (e) => {
-    const file = e.target.files?.[0];
+    const picked = e.target.files?.[0];
     e.target.value = '';
+    const file = picked ? (await cropPhotos([picked]))[0] : null;
     const target = swapTarget.current;
     swapTarget.current = null;
     if (!file || !target) return;
@@ -175,7 +179,7 @@ export function PhotoField({ object, recordId, field = 'photos', pending = [], o
           ))}
           {previews.map((p, i) => (
             <View key={p.key} style={styles.thumbWrap}>
-              {createElement('img', { src: p.url, alt: '', style: { width: 96, height: 96, borderRadius: 12, objectFit: 'cover', display: 'block' } })}
+              {createElement('img', { src: p.url, alt: '', style: { width: 112, height: 84, borderRadius: 12, objectFit: 'cover', display: 'block' } })}
               {(saved?.length || 0) + i === 0 ? <Text style={styles.cover}>Cover</Text> : null}
               <TouchableOpacity style={styles.remove} onPress={() => onPending?.(pending.filter((x) => x !== p.file))} accessibilityLabel="Remove photo">
                 <X size={12} color="#FFFFFF" />
@@ -206,7 +210,7 @@ const styles = StyleSheet.create({
   box: { borderWidth: 1.5, borderColor: colors.primary, borderRadius: radii.card, padding: 10 },
   row: { gap: 10 },
   thumbWrap: { position: 'relative' },
-  thumb: { width: 96, height: 96, borderRadius: 12, overflow: 'hidden' },
+  thumb: { width: 112, height: 84, borderRadius: 12, overflow: 'hidden' }, // 4:3 like every photo (D-210)
   cover: { position: 'absolute', left: 6, top: 6, backgroundColor: colors.primary, color: '#FFFFFF', fontSize: 10, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
   star: { position: 'absolute', left: 5, top: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
   swap: { position: 'absolute', right: 5, bottom: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },

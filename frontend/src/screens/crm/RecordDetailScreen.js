@@ -615,7 +615,7 @@ export function RecordDetailScreen({ object, id, onBack, onEdit, onOpenRecord, o
         ))}
 
         {!product || ptab === 'overview' ? (
-          <RecordFilesPanel object={object} id={record.id} canEdit={canEdit} skipPhotoField={product ? 'photos' : undefined} />
+          <RecordFilesPanel object={object} id={record.id} canEdit={canEdit} skipPhotoField={product ? 'photos' : undefined} cropPhotos={!!product} />
         ) : null}
 
         <SectionTitle>Notes & activity</SectionTitle>

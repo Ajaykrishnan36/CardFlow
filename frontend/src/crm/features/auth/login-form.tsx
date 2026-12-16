@@ -76,7 +76,7 @@ export function LoginForm({
   // Why you are back on this page (session ended, signed out, password updated) shows on
   // every sign-in method, not only on the password form.
   const topNotice = searchParams.get("expired")
-    ? { tone: "info" as const, text: t("auth.login.sessionExpired") }
+    ? { tone: "info" as const, text: searchParams.get("expired") === "elsewhere" ? t("auth.login.signedInElsewhere") : t("auth.login.sessionExpired") }
     : searchParams.get("signedOut")
       ? { tone: "success" as const, text: t("auth.login.signedOut") }
       : searchParams.get("reset")
@@ -267,7 +267,7 @@ function PasswordLoginForm({ audience }: { audience: "owner" | "workspace" }) {
   }, [setFocus]);
 
   const notice = params.get("expired")
-    ? { tone: "info" as const, text: t("auth.login.sessionExpired") }
+    ? { tone: "info" as const, text: params.get("expired") === "elsewhere" ? t("auth.login.signedInElsewhere") : t("auth.login.sessionExpired") }
     : params.get("signedOut")
       ? { tone: "success" as const, text: t("auth.login.signedOut") }
       : params.get("reset")

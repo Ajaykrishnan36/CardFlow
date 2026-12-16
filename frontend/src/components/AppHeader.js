@@ -154,7 +154,7 @@ export function AppHeader({ industry, onOpenDrawer, onOpenSearch, onOpenLink }) 
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.lg, paddingBottom: 10, backgroundColor: colors.bgMuted,
-    paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10
+    paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10
   },
   avatar: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },

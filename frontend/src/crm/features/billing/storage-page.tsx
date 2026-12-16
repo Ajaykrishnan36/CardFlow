@@ -153,7 +153,8 @@ export function StoragePage() {
               <p className="mb-3 font-semibold">Your plan</p>
               {current ? (
                 <Alert tone={daysLeft(current.endsAt) <= 30 ? 'warning' : 'info'} className="mb-3">
-                  {current.label} plan until {date(current.endsAt)} ({daysLeft(current.endsAt)} days left).
+                  Your team already has the {current.label} plan{current.boughtBy ? <>, bought by <b>{current.boughtBy}</b> on {date(current.boughtAt)}</> : null}. Everyone in the business shares this space — no one else needs to buy it.{' '}
+                  It runs until {date(current.endsAt)} ({daysLeft(current.endsAt)} days left).
                   {q.data.storage.packs.some((p) => p.state === 'upcoming') ? ' Already renewed for the next year.' : ' When it ends your files stay, but new uploads stop above the free space until you renew.'}
                 </Alert>
               ) : null}
@@ -165,7 +166,7 @@ export function StoragePage() {
                 {q.data.storage.packs.map((p) => (
                   <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
                     <span>
-                      {p.label} plan <span className="text-muted-foreground">· {date(p.startsAt)} – {date(p.endsAt)}</span>
+                      {p.label} plan <span className="text-muted-foreground">· {date(p.startsAt)} – {date(p.endsAt)}{p.boughtBy ? ` · bought by ${p.boughtBy}` : ''}</span>
                     </span>
                     <Badge tone={p.state === 'active' ? 'success' : p.state === 'upcoming' ? 'primary' : 'neutral'}>
                       {p.state === 'active' ? 'Active' : p.state === 'upcoming' ? 'Starts ' + date(p.startsAt) : 'Ended'} · {p.method === 'razorpay' ? 'paid online' : p.method === 'free' ? 'free' : `paid by ${p.method}`}
@@ -223,9 +224,8 @@ export function StoragePage() {
                     : 'Starts today and runs 12 months.'}
                 </p>
               ) : null}
-              {!q.data.canBuy ? (
-                <Alert tone="info">Only the business's Super Admin or an Admin can buy storage. Ask them to add space.</Alert>
-              ) : !q.data.paymentsReady ? (
+              <p className="text-xs text-muted-foreground">Storage is for the whole team: whoever buys it, everyone in the business gets the space.</p>
+              {!q.data.paymentsReady ? (
                 <Alert tone="warning">Online payment isn't switched on yet. Contact support to add storage.</Alert>
               ) : null}
               <Button className="w-full" disabled={!chosen || !q.data.canBuy || !q.data.paymentsReady} loading={buy.isPending} onClick={() => buy.mutate()}>

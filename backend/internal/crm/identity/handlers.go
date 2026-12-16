@@ -28,11 +28,24 @@ func SessionFrom(ctx context.Context) *Session {
 
 func Meta(r *http.Request) RequestMeta {
 	return RequestMeta{
-		IP:        shared.ClientIP(r),
-		UserAgent: r.UserAgent(),
-		RequestID: chiMiddleware.GetReqID(r.Context()),
-		Transport: transportOf(r),
+		IP:         shared.ClientIP(r),
+		UserAgent:  r.UserAgent(),
+		RequestID:  chiMiddleware.GetReqID(r.Context()),
+		Transport:  transportOf(r),
+		DeviceID:   deviceFrom(withDevice(r).Context()).id,
+		DeviceHint: deviceFrom(withDevice(r).Context()).hint,
 	}
+}
+
+type endedKey struct{}
+
+// unauthenticated says why there is no session: plainly "signed in on another device" when
+// this device's sign-in was replaced (D-208).
+func unauthenticated(r *http.Request) error {
+	if reason, _ := r.Context().Value(endedKey{}).(string); reason == revokedReplaced {
+		return signedInElsewhere()
+	}
+	return shared.Unauthenticated()
 }
 
 // transportOf is "bearer" when a native app asks to hold the session token itself.
@@ -179,6 +192,10 @@ func (s *Service) LoadSession(next http.Handler) http.Handler {
 				shared.WriteError(w, r, err)
 				return
 			}
+			if sess == nil && s.endedReason(r.Context(), tok) == revokedReplaced {
+				shared.WriteError(w, r, signedInElsewhere())
+				return
+			}
 			if sess == nil || sess.Transport != "bearer" {
 				// Tell the app plainly, so it asks for a new code instead of showing empty screens.
 				shared.WriteError(w, r, shared.NewError(http.StatusUnauthorized, "session_expired", "Your session has ended. Sign in again."))
@@ -200,6 +217,9 @@ func (s *Service) LoadSession(next http.Handler) http.Handler {
 		}
 		if sess == nil {
 			s.clearSessionCookie(w)
+			if reason := s.endedReason(r.Context(), c.Value); reason != "" {
+				r = r.WithContext(context.WithValue(r.Context(), endedKey{}, reason))
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -212,7 +232,7 @@ func (s *Service) LoadSession(next http.Handler) http.Handler {
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if SessionFrom(r.Context()) == nil {
-			shared.WriteError(w, r, shared.Unauthenticated())
+			shared.WriteError(w, r, unauthenticated(r))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -225,9 +245,11 @@ func RequireMFAComplete(next http.Handler) http.Handler {
 		sess := SessionFrom(r.Context())
 		switch {
 		case sess == nil:
-			shared.WriteError(w, r, shared.Unauthenticated())
+			shared.WriteError(w, r, unauthenticated(r))
 		case !sess.MFAComplete():
 			shared.WriteError(w, r, shared.Forbidden("mfa_required", "Complete two-step verification first."))
+		case sess.DeviceHold:
+			shared.WriteError(w, r, shared.Forbidden("device_check_required", "You're already signed in on another device of this kind. Choose which one to keep."))
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -283,6 +305,8 @@ func (s *Service) Routes(r chi.Router) {
 		r.Post("/auth/mfa/verify", s.handleMFAVerify)
 		r.Post("/auth/mfa/enroll", s.handleMFAEnroll)
 		r.Post("/auth/mfa/confirm", s.handleMFAConfirm)
+		r.Get("/auth/device-check", s.handleDeviceCheck)
+		r.Post("/auth/device-check", s.handleDeviceChoice)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(RequireMFAComplete)

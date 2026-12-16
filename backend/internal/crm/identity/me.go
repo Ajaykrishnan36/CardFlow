@@ -63,7 +63,7 @@ func (s *Service) Me(ctx context.Context, sess *Session) (*MeResponse, error) {
 
 	// A session still waiting for its second factor learns nothing beyond what the
 	// MFA screen needs.
-	if sess.MFAComplete() {
+	if sess.Cleared() {
 		ms, err := access.ListActiveMemberships(ctx, s.store.Pool, sess.IdentityID)
 		if err != nil {
 			return nil, err
@@ -94,6 +94,9 @@ func (s *Service) Me(ctx context.Context, sess *Session) (*MeResponse, error) {
 	}
 	enrollRequired := sess.MFARequired && !sess.MFAPassed && !out.Session.MFAEnrolled
 	out.Next = nextPath(sess.IsPlatformOwner, sess.MFARequired && !sess.MFAPassed, enrollRequired, sess.MustChangePassword)
+	if sess.DeviceHold && sess.MFAComplete() {
+		out.Next = "/crm/device-check"
+	}
 	return &out, nil
 }
 

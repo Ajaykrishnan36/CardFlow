@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
   wrap: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(15,23,42,0.5)' },
   panel: {
     width: '84%', maxWidth: 330, backgroundColor: colors.bgCard, borderTopRightRadius: 20, borderBottomRightRadius: 20, overflow: 'hidden',
-    paddingTop: Platform.OS === 'web' ? 'max(12px, env(safe-area-inset-top))' : 12
+    paddingTop: Platform.OS === 'web' ? 'max(12px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 12
   },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md },
   biz: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.bgMuted, borderRadius: radii.card, padding: 10 },
@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: spacing.lg },
   itemText: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   empty: { fontSize: 13, color: colors.textMuted, paddingHorizontal: spacing.lg, paddingVertical: 8 },
-  bottom: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingVertical: 6, paddingBottom: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-bottom))' : 10 },
+  bottom: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingVertical: 6, paddingBottom: Platform.OS === 'web' ? 'max(10px, var(--cz-in-bottom, var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px))))' : 10 },
   bottomItem: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: spacing.lg },
   bottomText: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   deskNote: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.lg, paddingTop: 4 },

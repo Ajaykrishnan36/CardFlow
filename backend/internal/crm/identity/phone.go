@@ -544,7 +544,7 @@ func (s *Service) LookupBearer(ctx context.Context, raw string) (*Session, error
 		return nil, nil
 	}
 	sess, err := s.lookupSession(ctx, strings.TrimPrefix(raw, BearerPrefix))
-	if err != nil || sess == nil || sess.Transport != "bearer" {
+	if err != nil || sess == nil || sess.Transport != "bearer" || !sess.Cleared() {
 		return nil, err
 	}
 	s.touchSession(ctx, sess)

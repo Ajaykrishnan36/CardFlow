@@ -132,7 +132,7 @@ export function SettingsScreen({ onBack, onOpenPath, onOpenBilling, onOpenProfil
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgMuted },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   back: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '800', color: colors.textPrimary },
   content: { padding: spacing.lg, paddingTop: 4, paddingBottom: 48 },

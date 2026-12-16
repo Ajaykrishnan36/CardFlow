@@ -61,7 +61,8 @@ export function isAuthStep(path: string) {
   return (
     path === "/crm/mfa/setup" ||
     path === "/crm/mfa/verify" ||
-    path === "/crm/change-password"
+    path === "/crm/change-password" ||
+    path === "/crm/device-check"
   );
 }
 

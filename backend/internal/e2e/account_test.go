@@ -52,6 +52,12 @@ func TestAddEmailAndPasswordToAPhoneAccount(t *testing.T) {
 	login := call(t, "POST", crmAPI+"/auth/login", "", map[string]any{"identifier": email, "password": "Sunrise-Harbour-42", "audience": "workspace"})
 	want(t, login, 200, "sign in with email and password")
 	byPassword := login.str("token")
+	// The phone sign-in is still live on another "phone app" (no device id): this one waits
+	// for the choice and the other is signed out (D-208).
+	keepThisDevice(t, byPassword)
+	if r := call(t, "GET", crmAPI+"/me", token, nil); r.Status != 401 || r.str("code") != "signed_in_elsewhere" {
+		t.Fatalf("the replaced sign-in should be told it was signed in elsewhere: %d %s", r.Status, truncate(r.Raw, 200))
+	}
 	list := call(t, "GET", crmAPI+"/businesses", byPassword, nil)
 	want(t, list, 200, "businesses after password sign-in")
 	if len(list.list("data")) != 1 || list.list("data")[0].(map[string]any)["code"] != ws {

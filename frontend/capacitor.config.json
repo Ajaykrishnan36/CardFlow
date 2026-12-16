@@ -2,11 +2,11 @@
   "appId": "app.cardflow.mobile",
   "appName": "Cogniz CRM",
   "webDir": "dist",
-  "backgroundColor": "#32145F",
+  "backgroundColor": "#F6F7F9",
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_cardflow",
-      "iconColor": "#32145F"
+      "iconColor": "#0F766E"
     }
   }
 }

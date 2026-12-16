@@ -5,6 +5,7 @@ import { colors, spacing } from '../../theme';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { AuthImage } from '../../components/AuthImage';
 import { shrink } from '../../components/PhotoField';
+import { cropPhotos } from '@crm/lib/photo-crop';
 import { useCrm } from '../../context/CrmContext';
 import { crmApi, errorText } from '../../services/crmApi';
 import { Panel, SectionTitle } from './ui';
@@ -22,7 +23,9 @@ const open = (url) => {
  * the live Preview link, Download, send a 7-day link, Replace or Delete. Products keep their
  * photos in the strip above, so only their other files are listed here.
  */
-export function RecordFilesPanel({ object, id, canEdit, skipPhotoField }) {
+/** cropPhotos: a record whose pictures show as its photo (products, vehicles…): pictures
+ *  added here are made 4:3 first, like every photo (D-210). Documents pass as they are. */
+export function RecordFilesPanel({ object, id, canEdit, skipPhotoField, cropPhotos: crop = false }) {
   const { activeCode } = useCrm();
   const [files, setFiles] = useState(null);
   const [busy, setBusy] = useState('');
@@ -44,8 +47,9 @@ export function RecordFilesPanel({ object, id, canEdit, skipPhotoField }) {
     setTimeout(() => setMsg(''), 2600);
   };
   const upload = async (e) => {
-    const list = Array.from(e.target.files || []).slice(0, 10);
+    const picked = Array.from(e.target.files || []).slice(0, 10);
     e.target.value = '';
+    const list = crop ? await cropPhotos(picked) : picked;
     for (const f of list) {
       setBusy(`Uploading ${f.name}…`);
       try {
@@ -58,8 +62,9 @@ export function RecordFilesPanel({ object, id, canEdit, skipPhotoField }) {
     load();
   };
   const swap = async (e) => {
-    const f = e.target.files?.[0];
+    const picked = e.target.files?.[0];
     e.target.value = '';
+    const f = picked && crop ? (await cropPhotos([picked]))[0] : picked;
     const target = swapTarget.current;
     swapTarget.current = null;
     if (!f || !target) return;

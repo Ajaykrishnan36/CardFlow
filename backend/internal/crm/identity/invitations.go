@@ -236,7 +236,8 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Req
 		}
 		tok, expires, err := createSession(ctx, tx, newSession{
 			identityID: inv.identityID, audience: audience, privileged: privileged, mfaRequired: mfaRequired,
-			ip: meta.IP, userAgent: meta.UserAgent,
+			ip: meta.IP, userAgent: meta.UserAgent, transport: meta.Transport,
+			deviceID: meta.DeviceID, deviceHint: meta.DeviceHint,
 		})
 		if err != nil {
 			return err
@@ -248,7 +249,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Req
 		if _, err := tx.Exec(ctx, `UPDATE crm.identities SET last_login_at = now() WHERE id = $1`, inv.identityID); err != nil {
 			return err
 		}
-		out = loginOutcome{token: tok, expires: expires}
+		out = loginOutcome{token: tok, expires: expires, hold: sessionOnHold(ctx, tx, tok)}
 		wsID := inv.workspaceID
 		return shared.WriteAudit(ctx, tx, shared.AuditEvent{
 			WorkspaceID: &wsID, ActorID: &inv.identityID, Action: "invitation.accepted", EntityType: "invitation", EntityID: &inv.id,
@@ -267,7 +268,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Req
 		MFARequired:           mfaRequired,
 		MFAEnrollmentRequired: enrollRequired,
 		MustChangePassword:    mustChange,
-		Next:                  nextPath(isOwner, mfaRequired, enrollRequired, mustChange),
+		Next:                  afterDeviceCheck(nextPath(isOwner, mfaRequired, enrollRequired, mustChange), out.hold),
 	}
 	return &out, nil
 }

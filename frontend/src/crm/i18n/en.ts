@@ -85,6 +85,7 @@ const en = {
       ownerLink: 'Open the owner console',
       invitationOnly: 'New here? Sign in with your mobile number to create your business.',
       sessionExpired: 'Your session ended. Sign in again to pick up where you left off.',
+      signedInElsewhere: 'You were signed out here because you signed in on another device of the same kind. Sign in again to use Cogniz CRM here.',
       signedOut: "You've been signed out.",
       passwordUpdated: 'Password updated. Sign in with your new password.',
       identifierInvalid: 'Enter a valid email or phone number.',

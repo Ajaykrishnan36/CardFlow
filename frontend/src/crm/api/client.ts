@@ -31,6 +31,44 @@ function storeSessionToken(token: string | null) {
   }
 }
 
+const DEVICE_KEY = 'cz_device_id';
+
+/** This device's own id, kept on the device: signing in again here replaces this device's
+ *  old sign-in instead of asking which device to keep (D-208). */
+export function deviceId(): string {
+  try {
+    let id = window.localStorage.getItem(DEVICE_KEY);
+    if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      window.localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
+/** What kind of device this is, where the browser can't tell the server: a tablet (a big
+ *  screen in the app, or an iPad that says it is a Mac) or a phone (the app on a phone). */
+function deviceKindHint(): string {
+  const shortSide = Math.min(window.screen?.width || 0, window.screen?.height || 0);
+  const ipadAsMac = /Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1;
+  if (ipadAsMac || (IS_NATIVE && shortSide >= 600)) return 'tablet';
+  return IS_NATIVE ? 'phone' : '';
+}
+
+/** The headers that tell sign-in which device this is (D-208). */
+export function deviceHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  const id = deviceId();
+  if (id) h['X-Device-Id'] = id;
+  const kind = deviceKindHint();
+  if (kind) h['X-Device-Kind'] = kind;
+  return h;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -71,7 +109,7 @@ export async function ensureCsrf(force = false): Promise<string> {
   return token ?? '';
 }
 
-type UnauthorizedHandler = () => void;
+type UnauthorizedHandler = (code?: string) => void;
 let onUnauthorized: UnauthorizedHandler | null = null;
 
 /** Called when an authenticated call returns 401 (expired/revoked session). */
@@ -122,7 +160,7 @@ interface RequestOptions {
 
 export async function api<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<T> {
   const method = opts.method ?? 'GET';
-  const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers };
+  const headers: Record<string, string> = { Accept: 'application/json', ...(path.startsWith('/auth/') || path.startsWith('/invitations/') ? deviceHeaders() : {}), ...opts.headers };
   if (IS_NATIVE) {
     headers['X-Session-Transport'] = 'bearer';
     const token = sessionToken();
@@ -147,7 +185,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
     throw new ApiError(0, 'network_error', FALLBACK_MESSAGES[0]);
   }
 
-  if (IS_NATIVE && res.ok && path.startsWith('/auth/logout')) storeSessionToken(null);
+  if (IS_NATIVE && res.ok && (path.startsWith('/auth/logout') || (path === '/auth/device-check' && res.status === 204))) storeSessionToken(null);
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
 
@@ -178,11 +216,14 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
       if (answers) {
         return api<T>(path, { ...opts, headers: { ...opts.headers, 'X-Unit-Numbers': encodeURIComponent(JSON.stringify(answers)) } }, retried);
       }
-      throw new ApiError(err.status, 'unit_numbers_cancelled', err.message, err.fieldErrors, err.requestId, undefined, err.details);
+      // "Not now": nothing was billed. Say so plainly, without the popup's field errors.
+      const kind = (err.details as { kind?: string } | undefined)?.kind;
+      const what = kind === 'phone' ? 'IMEI numbers' : kind === 'vehicle' ? 'chassis and engine numbers' : 'numbers';
+      throw new ApiError(err.status, 'unit_numbers_cancelled', `Not billed — the invoice stays a draft until the ${what} are entered.`, {}, err.requestId, undefined, err.details);
     }
     if (res.status === 401 && !path.startsWith('/auth/')) storeSessionToken(null);
     if (res.status === 401 && path !== '/me' && !path.startsWith('/auth/')) {
-      onUnauthorized?.();
+      onUnauthorized?.(err.code);
     }
     throw err;
   }

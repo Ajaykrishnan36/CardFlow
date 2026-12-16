@@ -62,8 +62,9 @@ func TestStoragePlans(t *testing.T) {
 	in := signInAt(t, staffPhone, ws)
 	want(t, in, 200, "staff signs in")
 	staff := in.str("token")
-	if s := call(t, "GET", base+"/billing/storage", staff, nil); s.at("canBuy") != false {
-		t.Fatalf("staff can't buy storage: %s", truncate(s.Raw, 300))
+	// The space is the whole team's: anyone in the business can add to it (D-209).
+	if s := call(t, "GET", base+"/billing/storage", staff, nil); s.at("canBuy") != true {
+		t.Fatalf("staff can buy storage too: %s", truncate(s.Raw, 300))
 	}
 
 	// Buying the 500 MB plan with Razorpay: ₹200, and once paid the space is 500 MB for a year.
@@ -78,23 +79,27 @@ func TestStoragePlans(t *testing.T) {
 	}
 	paymentsOn()
 	defer b.UseConfig(billing.Config{})
-	want(t, call(t, "POST", base+"/billing/storage/orders", staff, map[string]any{"plan": "500mb"}), 403, "staff can't order storage")
 	want(t, call(t, "POST", base+"/billing/storage/orders", boss, map[string]any{"plan": "gold"}), 422, "an unknown plan")
-	pay := func(plan, payment string) {
+	payAs := func(who, plan, payment string) {
 		t.Helper()
-		o := call(t, "POST", base+"/billing/storage/orders", boss, map[string]any{"plan": plan})
+		o := call(t, "POST", base+"/billing/storage/orders", who, map[string]any{"plan": plan})
 		want(t, o, 201, "order "+plan)
 		order := o.str("orderId")
 		if fake.amounts[order] != int64(plans[plan])*100 {
 			t.Fatalf("%s at ₹%d a year: %d paise", plan, plans[plan], fake.amounts[order])
 		}
-		want(t, call(t, "POST", base+"/billing/verify", boss, map[string]any{"razorpay_order_id": order, "razorpay_payment_id": payment, "razorpay_signature": sign("e2e-secret", order+"|"+payment)}), 200, "pay for "+plan)
+		want(t, call(t, "POST", base+"/billing/verify", who, map[string]any{"razorpay_order_id": order, "razorpay_payment_id": payment, "razorpay_signature": sign("e2e-secret", order+"|"+payment)}), 200, "pay for "+plan)
 	}
-	pay("500mb", "pay_store1")
+	pay := func(plan, payment string) { t.Helper(); payAs(boss, plan, payment) }
+	// The sales staff member buys the first plan; the Super Admin sees it, and who bought it.
+	payAs(staff, "500mb", "pay_store1")
 	st = call(t, "GET", base+"/billing/storage", boss, nil)
 	packs := st.list("storage", "packs")
 	if num2(st.at("storage", "limitBytes")) != 500<<20 || len(packs) != 1 || packs[0].(map[string]any)["state"] != "active" || st.at("storage", "current", "plan") != "500mb" {
 		t.Fatalf("the 500 MB plan is active: %s", truncate(st.Raw, 600))
+	}
+	if st.at("storage", "current", "boughtBy") != "Store Staff" {
+		t.Fatalf("everyone sees who bought the team's plan: %s", truncate(st.Raw, 600))
 	}
 	firstEnd := packs[0].(map[string]any)["endsAt"].(string)
 	b.UseConfig(billing.Config{})

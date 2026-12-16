@@ -41,6 +41,7 @@ import { NotFoundPage } from '@crm/features/system/pages';
 // Route-level code splitting (PRD §11 performance): only the sign-in screens ship eagerly.
 const HomePage = lazy(() => import('../crmwebsite').then((m) => ({ default: m.HomePage })));
 const MfaVerifyPage = lazy(() => import('@crm/features/auth/mfa-pages').then((m) => ({ default: m.MfaVerifyPage })));
+const DeviceCheckPage = lazy(() => import('@crm/features/auth/device-check-page').then((m) => ({ default: m.DeviceCheckPage })));
 const MfaSetupPage = lazy(() => import('@crm/features/auth/mfa-pages').then((m) => ({ default: m.MfaSetupPage })));
 const ForgotPasswordPage = lazy(() => import('@crm/features/auth/password-pages').then((m) => ({ default: m.ForgotPasswordPage })));
 const ResetPasswordPage = lazy(() => import('@crm/features/auth/password-pages').then((m) => ({ default: m.ResetPasswordPage })));
@@ -123,12 +124,12 @@ function UnauthorizedBridge() {
   const navigate = useNavigate();
   const location = useLocation();
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((code) => {
       qc.clear();
       qc.setQueryData(meKey, null);
       const returnTo = safeReturnTo(location.pathname + location.search);
       const login = loginPathFor(location.pathname);
-      navigate(`${login}?expired=1${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`, { replace: true });
+      navigate(`${login}?expired=${code === 'signed_in_elsewhere' ? 'elsewhere' : '1'}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`, { replace: true });
     });
     return () => setUnauthorizedHandler(null);
   }, [qc, navigate, location]);
@@ -171,6 +172,7 @@ function AppRoutes() {
           <Route path="/crm/mfa/verify" element={<MfaVerifyPage />} />
           <Route path="/crm/mfa/setup" element={<MfaSetupPage />} />
           <Route path="/crm/change-password" element={<ChangePasswordPage />} />
+          <Route path="/crm/device-check" element={<DeviceCheckPage />} />
         </Route>
 
         <Route element={<RequireSession />}>

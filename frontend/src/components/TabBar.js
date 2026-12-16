@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     paddingTop: 6,
     // Clear of the iPhone home bar inside the app shell and in Safari.
-    paddingBottom: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-bottom))' : 10,
+    paddingBottom: Platform.OS === 'web' ? 'max(10px, var(--cz-in-bottom, var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px))))' : 10,
     paddingHorizontal: 4,
     minHeight: 64
   },

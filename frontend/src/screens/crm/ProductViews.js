@@ -273,7 +273,8 @@ const styles = StyleSheet.create({
   pbSave: { fontSize: 11.5, color: colors.success, marginTop: 2 },
   pbStrike: { textDecorationLine: 'line-through', color: colors.textMuted },
   card: { width: '48%', backgroundColor: colors.bgCard, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: 8, marginBottom: 10 },
-  photo: { width: '100%', height: 118, borderRadius: 10 },
+  // Photos are 4:3 (D-210): the card shows them whole.
+  photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 10 },
   name: { fontSize: 13.5, fontWeight: '700', color: colors.textPrimary, marginTop: 8, minHeight: 34 },
   price: { fontSize: 14.5, fontWeight: '800', color: colors.primary, marginTop: 2 },
   cardBtns: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },

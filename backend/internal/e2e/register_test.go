@@ -270,6 +270,7 @@ func TestCreateYourOwnCRMRegistersAndOnlyBusinessURLsSignIn(t *testing.T) {
 	crmMod.Identity().ForgetCodeLimits("+91" + ram) // ten minutes later
 	ramSession := signInAt(t, ram, ramMotors)
 	want(t, ramSession, 200, "Ram at Ram Motors")
+	keepThisDevice(t, ramSession.str("token"))
 	for _, k := range []string{"traders", "tech"} {
 		want(t, call(t, "GET", crmAPI+"/w/"+slugs[k]+"/crm/leads", ramSession.str("token"), nil), 200, "Ram switches to "+k)
 	}

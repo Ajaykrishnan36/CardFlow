@@ -74,6 +74,10 @@ type RequestMeta struct {
 	// Transport is "bearer" when the caller is a native app that keeps the session token
 	// itself (X-Session-Transport: bearer); otherwise the session travels in a cookie.
 	Transport string
+	// DeviceID and DeviceHint are the app's own id for this device and its idea of what it
+	// is (D-208).
+	DeviceID   string
+	DeviceHint string
 }
 
 type LoginInput struct {
@@ -104,6 +108,7 @@ type loginOutcome struct {
 	token   string
 	expires time.Time
 	step    AuthStep
+	hold    bool // another device of this kind is signed in (D-208)
 }
 
 func nextPath(isOwner, mfaPending, enrollRequired, mustChange bool) string {
@@ -345,7 +350,7 @@ func (s *Service) VerifyMFA(ctx context.Context, sess *Session, code string, met
 	if err != nil {
 		return nil, err
 	}
-	out.Next = nextPath(sess.IsPlatformOwner, false, false, sess.MustChangePassword)
+	out.Next = afterDeviceCheck(nextPath(sess.IsPlatformOwner, false, false, sess.MustChangePassword), sess.DeviceHold)
 	return &out, nil
 }
 
@@ -443,7 +448,7 @@ func (s *Service) ConfirmMFA(ctx context.Context, sess *Session, code string, me
 	if err != nil {
 		return nil, err
 	}
-	out.Next = nextPath(sess.IsPlatformOwner, false, false, sess.MustChangePassword)
+	out.Next = afterDeviceCheck(nextPath(sess.IsPlatformOwner, false, false, sess.MustChangePassword), sess.DeviceHold)
 	return &out, nil
 }
 
@@ -730,6 +735,8 @@ func (s *Service) finishSignIn(ctx context.Context, row credentialRow, audience,
 			userAgent:   meta.UserAgent,
 			method:      method, // a product that only allows SSO (say) checks this later
 			transport:   meta.Transport,
+			deviceID:    meta.DeviceID,
+			deviceHint:  meta.DeviceHint,
 		})
 		if err != nil {
 			return err
@@ -740,7 +747,7 @@ func (s *Service) finishSignIn(ctx context.Context, row credentialRow, audience,
 		if _, err := tx.Exec(ctx, `UPDATE crm.identities SET last_login_at = now() WHERE id = $1`, row.identityID); err != nil {
 			return err
 		}
-		out = loginOutcome{token: token, expires: expires}
+		out = loginOutcome{token: token, expires: expires, hold: sessionOnHold(ctx, tx, token)}
 		return shared.WriteAudit(ctx, tx, shared.AuditEvent{
 			ActorID: &row.identityID, Action: "auth.login.succeeded", EntityType: "identity", EntityID: &row.identityID,
 			After: map[string]any{"method": method, "audience": audience, "mfaRequired": mfaRequired, "userAgent": meta.UserAgent},
@@ -764,7 +771,7 @@ func (s *Service) finishSignIn(ctx context.Context, row credentialRow, audience,
 		MFARequired:           mfaRequired,
 		MFAEnrollmentRequired: enrollRequired,
 		MustChangePassword:    row.mustChange,
-		Next:                  nextPath(row.isOwner, mfaRequired, enrollRequired, row.mustChange),
+		Next:                  afterDeviceCheck(nextPath(row.isOwner, mfaRequired, enrollRequired, row.mustChange), out.hold),
 		HasBusiness:           len(memberships) > 0,
 	}
 	return &out, nil

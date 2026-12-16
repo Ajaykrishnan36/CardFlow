@@ -358,7 +358,7 @@ export function CrmSearchScreen({ initialQuery = '', startVoice = false, industr
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgMuted },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md, paddingBottom: 8, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md, paddingBottom: 8, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   back: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   box: { flex: 1, height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bgCard, borderRadius: 22, borderWidth: 1, borderColor: colors.border, paddingLeft: 14, paddingRight: 6 },
   boxOn: { borderColor: colors.primary, borderWidth: 1.5 },

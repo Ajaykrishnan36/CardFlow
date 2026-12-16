@@ -97,7 +97,7 @@ export function ApprovalsScreen({ onBack, onOpenRecord }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgMuted },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   back: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, fontSize: 20, fontWeight: '800', color: colors.textPrimary },
   count: { fontSize: 12.5, fontWeight: '700', color: colors.textSecondary },

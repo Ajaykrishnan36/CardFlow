@@ -2216,3 +2216,27 @@ What an item is: its new "Numbers asked at billing" setting (vehicle / phone / n
 Billing then makes the customer's vehicle (asset) with its numbers — reusing the booking's vehicle if there is one — opens its registration with the RC date, gives the person who billed a task "Get the RC" due that day, and writes the numbers on the invoice (printed under "Vehicle details" / "Phone details"). A phone gets a year's warranty. Vehicles waiting for their RC show on the dashboard ("RC pending", desktop and phone, late ones in red), as a chip on the vehicle in lists and cards, and as a box on the vehicle's page to type the RC number; saving it moves the registration to "RC issued" and closes the task.
 
 Price books show their prices as a list or as photo cards (desktop and phone). The product's photos are the master: the catalog, price book, stock and customer vehicles show the product's photo (their own only when the product has none), and a catalog entry's gallery is its product's photos. "Colours available" is picked from colour chips (stored as before, "Red, Black, Blue") and shown as colour dots.
+
+## D-206 — The phone app opens with the Cogniz logo, smoothly; no doubled gaps above the header and below the tab bar (2026-12-16)
+
+The Android app's icon is the Cogniz CRM logo (teal tile, white lines and dot), drawn from the web `LogoMark`: legacy, round and adaptive icons (with a monochrome layer for themed icons). The old CardFlow dark purple opening picture is gone: the phone's own opening screen is the light app background with the logo in the middle, and the web opening screen (public/index.html) starts from that same logo in the same place, so the start is one motion. The web opening screen now animates only transform and opacity (the logo's bars draw in, the dot pops, a gentle pulse and a running bar), stays at least 0.65 s and fades out in 0.3 s when the first screen is ready.
+
+The phone layout left the status-bar and gesture-bar room twice: once on the page box (`#root` / `.cf-phone-root`, from the measured insets) and again in the header, tab bar and other bars (`env(safe-area-inset-*)`). Those boxes now set `--cz-in-top/bottom: 0px`, and the bars inside them use that, so they keep only their own 10px; sheets shown outside the box still keep clear of the bars.
+
+## D-207 — Phone lists: search behind the filter button, page arrows only at the end of the list (2026-12-16)
+
+On the phone, every list (products, customers, deals…) shows the title and count with the ＋ and a filter button beside it; the separate search row is gone. The filter button opens "Search and filter": a search box, the statuses, and "Show N results". What's in use shows as chips under the tabs (tap to clear) and the button turns dark with a dot. The page arrows are the last thing in the list, so they come up only once you reach the last card and scroll away when you go back up; the cards get the whole screen.
+
+## D-208 — Stay signed in for a month on browsers and until sign-out in the app; one sign-in per kind of device (2026-12-16)
+
+The phone app opens straight into the business while its sign-in lasts: "/" in the app now checks the session (it used to always show "Create your own CRM", which looked like being signed out). The app's sign-in slides with every use and only ends when the app isn't opened for 6 months (5-year ceiling). A browser stays signed in for 30 days — Admins too; only the owner console still ends after 30 minutes unused.
+
+A person can be signed in on one computer browser, one phone browser, the phone app and one tablet at the same time (kind from the browser and the app's own hint: X-Device-Kind tablet/phone). Each device keeps its own id (X-Device-Id, in local storage): signing in again on the same device quietly replaces its old sign-in. Signing in on a second device of a kind already in use puts the new sign-in on hold (crm.sessions.device_hold): it can see no data, and the next step is "/crm/device-check" — "You're already signed in on Chrome on Windows, last used …" with "Sign out there and continue here" or "Cancel". The device that was signed out gets `signed_in_elsewhere` and its sign-in page says why. The owner console isn't limited. Migration 0050 adds device_kind, device_id, device_hold and revoked_reason.
+
+## D-209 — Storage is the whole team's: anyone can see and buy it, everyone sees who bought it (2026-12-16)
+
+Storage was already per business (a plan sets the business's space for every member). Now the Storage page is in everyone's settings (computer and phone), anyone in the business can buy a plan, and the page tells everyone "Your team already has the 1 GB plan, bought by Ramesh on 16 Dec — everyone shares this space, no one else needs to buy it". Each plan in the history shows who bought it.
+
+## D-210 — Every record photo is 4:3, cropped before it is uploaded (2026-12-16)
+
+Product, vehicle and other record photos are saved 4 wide × 3 high so cards, lists, quotes and shares never stretch. A photo of any other shape opens a crop window (computer and phone alike, src/crm/lib/photo-crop.ts): the frame is fixed at 4:3, the person drags and zooms (pinch, wheel, slider; "Fit whole photo" puts the whole picture on white; "Fill the frame"), then saves. Photos already 4:3 go straight up. Saved at most 1600 × 1200 JPEG. Phone photo thumbnails and product cards, and the desktop photo box, show photos at 4:3. Documents and PDFs aren't touched.

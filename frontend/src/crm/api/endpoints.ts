@@ -129,6 +129,10 @@ export const authApi = {
   /** What a product's invite link joins (D-83). */
   inviteLink: (token: string) => api<{ product: string; name: string; domains: string[] }>(`/auth/join/${enc(token)}`),
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
+  /** Signed in on another device of the same kind (D-208): which one, and the choice. */
+  deviceCheck: () => api<{ kind: string; kindName: string; here: string; others: { label: string; signedInAt: string; lastSeenAt: string }[] }>('/auth/device-check'),
+  keepThisDevice: () => api<unknown>('/auth/device-check', { method: 'POST', body: { action: 'replace' } }),
+  cancelThisDevice: () => api<void>('/auth/device-check', { method: 'POST', body: { action: 'cancel' } }),
   logoutAll: () => api<void>('/auth/logout-all', { method: 'POST' }),
   verifyMfa: (code: string) => api<NextStep>('/auth/mfa/verify', { method: 'POST', body: { code } }),
   enrollMfa: () => api<MfaEnrollment>('/auth/mfa/enroll', { method: 'POST', body: {} }),
@@ -1758,6 +1762,9 @@ export interface StoragePack {
   /** active now, upcoming (a renewal waiting its turn) or ended. */
   state: 'active' | 'upcoming' | 'ended';
   method: string;
+  /** Who in the team bought it (or added it), and when (D-209). */
+  boughtBy: string;
+  boughtAt: string;
 }
 export interface StorageUse {
   unlimited: boolean;

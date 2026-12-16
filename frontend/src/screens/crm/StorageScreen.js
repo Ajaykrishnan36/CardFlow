@@ -127,7 +127,8 @@ export function StorageScreen({ onBack }) {
             {current ? (
               <View style={[styles.notice, daysLeft(current.endsAt) <= 30 && { backgroundColor: colors.warningLight }]}>
                 <Text style={styles.noticeText}>
-                  {current.label} plan until {fmt(current.endsAt)} · {daysLeft(current.endsAt)} days left.
+                  Your team already has the {current.label} plan{current.boughtBy ? `, bought by ${current.boughtBy} on ${fmt(current.boughtAt)}` : ''}. Everyone in the business shares this space — no one else needs to buy it.{'\n'}
+                  Runs until {fmt(current.endsAt)} · {daysLeft(current.endsAt)} days left.
                   {s.packs.some((p) => p.state === 'upcoming') ? ' Already renewed for next year.' : ' When it ends your files stay, but uploads stop above the free space until you renew.'}
                 </Text>
               </View>
@@ -150,7 +151,8 @@ export function StorageScreen({ onBack }) {
                     </TouchableOpacity>
                   );
                 })}
-                {!data.canBuy ? <Text style={styles.hint}>Only the business's Super Admin or an Admin can buy storage.</Text> : !data.paymentsReady ? <Text style={styles.hint}>Online payment isn’t switched on yet. Contact support to add storage.</Text> : null}
+                <Text style={styles.hint}>Storage is for the whole team: whoever buys it, everyone in the business gets the space.</Text>
+                {!data.canBuy ? null : !data.paymentsReady ? <Text style={styles.hint}>Online payment isn’t switched on yet. Contact support to add storage.</Text> : null}
               </>
             ) : null}
 
@@ -160,7 +162,7 @@ export function StorageScreen({ onBack }) {
                 <View style={styles.card}>
                   {s.packs.map((p) => (
                     <View key={p.id} style={styles.kind}>
-                      <Text style={styles.kindName}>{p.label} · {fmt(p.startsAt)} – {fmt(p.endsAt)}</Text>
+                      <Text style={styles.kindName}>{p.label} · {fmt(p.startsAt)} – {fmt(p.endsAt)}{p.boughtBy ? `\nBought by ${p.boughtBy}` : ''}</Text>
                       <Text style={[styles.kindSize, p.state === 'active' && { color: colors.success }]}>{p.state === 'active' ? 'Active' : p.state === 'upcoming' ? 'Next' : 'Ended'}</Text>
                     </View>
                   ))}
@@ -189,7 +191,7 @@ export function StorageScreen({ onBack }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgMuted },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: 10, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   back: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '800', color: colors.textPrimary },
   content: { padding: spacing.lg, paddingTop: 4, paddingBottom: 32 },

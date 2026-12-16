@@ -1,3 +1,4 @@
+import { cropPhotos } from '@crm/lib/photo-crop';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -95,11 +96,11 @@ export function PhotoGallery({ object, id, field, canWrite, name, category, borr
       refresh();
     }
   });
-  const add = (list: FileList | null) => {
+  const add = async (list: FileList | null) => {
     const room = MAX - own.length;
-    Array.from(list ?? [])
-      .filter((f) => f.type.startsWith('image/'))
-      .slice(0, room)
+    // Every photo is 4:3: any other shape is cropped first (D-210).
+    const picked = Array.from(list ?? []).filter((f) => f.type.startsWith('image/')).slice(0, room);
+    (await cropPhotos(picked))
       .forEach((f) => (f.size > 10 * 1024 * 1024 ? toast.error(`${f.name} is over 10 MB.`) : upload.mutate(f)));
   };
   if (q.isPending) return null;
@@ -108,7 +109,7 @@ export function PhotoGallery({ object, id, field, canWrite, name, category, borr
   return (
     <div className="rounded-xl border bg-card p-3">
       <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="relative grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-lg bg-muted sm:w-[360px]">
+        <div className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-lg bg-muted sm:w-[360px]">
           {shown ? (
             <a href={shown.previewUrl || scope.api.fileUrl(shown.id, true)} target="_blank" rel="noreferrer" className="size-full" title="Open full size">
               <img src={shown.previewUrl || scope.api.fileUrl(shown.id, true)} alt="" className="size-full object-cover" />

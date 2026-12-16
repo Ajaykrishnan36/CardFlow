@@ -113,33 +113,29 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
             <Plus size={18} color="#FFFFFF" />
           </TouchableOpacity>
         ) : null}
+        {/* Search and filters live behind one button, so the cards get the room (D-207). */}
+        <TouchableOpacity style={[styles.filterBtn, (status || q) && styles.filterOn]} onPress={() => setFilterOpen(true)} accessibilityLabel={status || q ? 'Search and filter (on)' : 'Search and filter'}>
+          <SlidersHorizontal size={18} color={status || q ? '#FFFFFF' : colors.textPrimary} />
+          {status || q ? <View style={styles.filterDot} /> : null}
+        </TouchableOpacity>
       </View>
 
       {tabs}
-      {/* Search (about 80%) and a Filter button with the statuses (D-196). */}
-      <View style={styles.searchRow}>
-      <View style={styles.search}>
-        <Search size={16} color={colors.textMuted} />
-        <TextInput style={styles.searchInput} placeholder={`Search ${(meta?.labelPlural || object).toLowerCase()}`} placeholderTextColor={colors.textMuted} value={q} onChangeText={setQ} autoCapitalize="none" />
-        {q ? (
-          <TouchableOpacity onPress={() => setQ('')}>
-            <X size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-      {meta?.statuses?.length ? (
-        <TouchableOpacity style={[styles.filterBtn, status && styles.filterOn]} onPress={() => setFilterOpen(true)} accessibilityLabel={status ? `Filter: ${labelOf(status)}` : 'Filter'}>
-          <SlidersHorizontal size={18} color={status ? '#FFFFFF' : colors.textPrimary} />
-          {status ? <View style={styles.filterDot} /> : null}
-        </TouchableOpacity>
-      ) : null}
-      </View>
-      {status ? (
+      {status || q ? (
         <View style={styles.activeRow}>
-          <TouchableOpacity style={styles.activeChip} onPress={() => setStatus('')} accessibilityLabel="Clear the filter">
-            <Text style={styles.activeText}>{labelOf(status)}</Text>
-            <X size={13} color="#FFFFFF" />
-          </TouchableOpacity>
+          {q ? (
+            <TouchableOpacity style={styles.activeChip} onPress={() => setQ('')} accessibilityLabel="Clear the search">
+              <Search size={12} color="#FFFFFF" />
+              <Text style={styles.activeText} numberOfLines={1}>{q}</Text>
+              <X size={13} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : null}
+          {status ? (
+            <TouchableOpacity style={styles.activeChip} onPress={() => setStatus('')} accessibilityLabel="Clear the filter">
+              <Text style={styles.activeText}>{labelOf(status)}</Text>
+              <X size={13} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : <View style={{ height: spacing.sm }} />}
 
@@ -148,11 +144,22 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
           <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setFilterOpen(false)} />
           <View style={styles.sheet}>
             <View style={styles.sheetHead}>
-              <Text style={styles.sheetTitle}>Filter {(meta?.labelPlural || '').toLowerCase()}</Text>
+              <Text style={styles.sheetTitle}>Search and filter</Text>
               <TouchableOpacity onPress={() => setFilterOpen(false)} accessibilityLabel="Close"><X size={20} color={colors.textSecondary} /></TouchableOpacity>
             </View>
-            <Text style={styles.sheetLabel}>{meta?.fields?.find((f) => f.key === statusField)?.label || 'Status'}</Text>
-            <ScrollView style={{ maxHeight: 420 }}>
+            <View style={styles.sheetSearch}>
+              <View style={styles.search}>
+                <Search size={16} color={colors.textMuted} />
+                <TextInput style={styles.searchInput} placeholder={`Search ${(meta?.labelPlural || object).toLowerCase()}`} placeholderTextColor={colors.textMuted} value={q} onChangeText={setQ} autoCapitalize="none" autoFocus={!meta?.statuses?.length} returnKeyType="search" onSubmitEditing={() => setFilterOpen(false)} />
+                {q ? (
+                  <TouchableOpacity onPress={() => setQ('')} accessibilityLabel="Clear the search">
+                    <X size={16} color={colors.textMuted} />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+            {meta?.statuses?.length ? <Text style={styles.sheetLabel}>{meta?.fields?.find((f) => f.key === statusField)?.label || 'Status'}</Text> : null}
+            {meta?.statuses?.length ? <ScrollView style={{ maxHeight: 380 }}>
               {[{ value: '', label: 'All' }, ...(meta?.statuses || [])].map((s) => {
                 const on = status === s.value;
                 return (
@@ -162,7 +169,12 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
+            </ScrollView> : null}
+            <View style={styles.sheetFoot}>
+              <TouchableOpacity style={styles.showBtn} onPress={() => setFilterOpen(false)}>
+                <Text style={styles.showText}>{state === 'ready' ? `Show ${total} ${total === 1 ? 'result' : 'results'}` : 'Show results'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -199,6 +211,13 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
             />
           }
           ref={listRef}
+          // The page arrows sit after the last card: they come up only when you reach the
+          // end of the list and go again when you scroll back up (D-207).
+          ListFooterComponent={total > PAGE ? (
+            <View style={[styles.footer, grid && { marginHorizontal: -spacing.lg }]}>
+              <Pager page={page} pageSize={PAGE} total={total} onPage={goPage} />
+            </View>
+          ) : <View style={{ height: spacing.lg }} />}
           renderItem={({ item }) => grid ? (
             <ProductCard
               object={object}
@@ -221,7 +240,6 @@ export function RecordListScreen({ object, initialQuery = '', preset = null, onB
           )}
         />
       )}
-      {state === 'ready' ? <Pager page={page} pageSize={PAGE} total={total} onPage={goPage} /> : null}
     </View>
   );
 }
@@ -236,11 +254,11 @@ const styles = StyleSheet.create({
   // Space above the search, so the tab row's line (or the title) never touches it.
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: spacing.lg, marginTop: spacing.md },
   search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bgMuted, borderRadius: radii.input, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12 },
-  filterBtn: { width: 48, height: 44, borderRadius: radii.input, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bgCard, alignItems: 'center', justifyContent: 'center' },
+  filterBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bgCard, alignItems: 'center', justifyContent: 'center' },
   filterOn: { backgroundColor: colors.navy, borderColor: colors.navy },
   filterDot: { position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.warning },
-  activeRow: { flexDirection: 'row', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  activeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.navy, borderRadius: 999, paddingHorizontal: 12, height: 30 },
+  activeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  activeChip: { maxWidth: 220, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.navy, borderRadius: 999, paddingHorizontal: 12, height: 30 },
   activeText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.bgCard, borderTopLeftRadius: radii.modal, borderTopRightRadius: radii.modal, paddingBottom: spacing.xl },
@@ -250,6 +268,11 @@ const styles = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   optionText: { fontSize: 15, color: colors.textPrimary },
   optionOn: { color: colors.primary, fontWeight: '800' },
+  sheetSearch: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  sheetFoot: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  showBtn: { height: 48, borderRadius: radii.button, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  showText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  footer: { marginTop: spacing.md },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.textPrimary, outlineStyle: 'none' },
   filters: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   list: { flex: 1 },

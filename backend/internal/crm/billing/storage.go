@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"cardflow-backend/internal/crm/access"
 	"cardflow-backend/internal/crm/identity"
 	"cardflow-backend/internal/crm/shared"
 	"github.com/go-chi/chi/v5"
@@ -117,6 +116,9 @@ type StoragePack struct {
 	// State: active, upcoming (a renewal waiting its turn) or ended.
 	State  string `json:"state"`
 	Method string `json:"method"`
+	// BoughtBy: who in the team bought it (or the owner who added it), and when (D-209).
+	BoughtBy string    `json:"boughtBy"`
+	BoughtAt time.Time `json:"boughtAt"`
 }
 
 func (s *Service) freeMB(ctx context.Context) int {
@@ -185,7 +187,10 @@ func (s *Service) Use(ctx context.Context, ws uuid.UUID, isPlatform bool, code s
 		u.ByKind = append(u.ByKind, k)
 	}
 	rows.Close()
-	prow, err := s.pool.Query(ctx, `SELECT id, plan, mb, starts_at, ends_at, method FROM crm.storage_packs WHERE workspace_id = $1 ORDER BY ends_at DESC LIMIT 50`, ws)
+	prow, err := s.pool.Query(ctx, `
+		SELECT p.id, p.plan, p.mb, p.starts_at, p.ends_at, p.method, COALESCE(i.display_name, ''), p.created_at
+		FROM crm.storage_packs p LEFT JOIN crm.identities i ON i.id = p.created_by
+		WHERE p.workspace_id = $1 ORDER BY p.ends_at DESC LIMIT 50`, ws)
 	if err != nil {
 		return u, err
 	}
@@ -193,7 +198,7 @@ func (s *Service) Use(ctx context.Context, ws uuid.UUID, isPlatform bool, code s
 	now := time.Now()
 	for prow.Next() {
 		var p StoragePack
-		if err := prow.Scan(&p.ID, &p.Plan, &p.MB, &p.StartsAt, &p.EndsAt, &p.Method); err != nil {
+		if err := prow.Scan(&p.ID, &p.Plan, &p.MB, &p.StartsAt, &p.EndsAt, &p.Method, &p.BoughtBy, &p.BoughtAt); err != nil {
 			return u, err
 		}
 		p.Label = HumanBytes(int64(p.MB) * mb)
@@ -239,15 +244,9 @@ func (s *Service) CheckRoom(ctx context.Context, ws uuid.UUID, isPlatform bool, 
 	return nil
 }
 
-// canBuyStorage: the business's Super Admins and Admins (and the platform owner).
-func (s *Service) canBuyStorage(ctx context.Context, sc Scope) bool {
-	if sc.Owner || sc.MembershipID == uuid.Nil {
-		return true
-	}
-	var rank int
-	_ = s.pool.QueryRow(ctx, `SELECT `+rankOf("$1"), sc.MembershipID).Scan(&rank)
-	return rank >= access.RankAdmin
-}
+// canBuyStorage: anyone in the business (D-209). The space is the whole team's, so whoever
+// buys it, everyone gets it and everyone sees who bought it.
+func (s *Service) canBuyStorage(_ context.Context, _ Scope) bool { return true }
 
 // ---- /w/{code}/billing/storage ----
 
@@ -315,10 +314,6 @@ func (s *Service) handleStorageOrder(w http.ResponseWriter, r *http.Request, sc 
 	}
 	if Exempt(sc.IsPlatform, sc.Code) {
 		shared.WriteError(w, r, shared.BadRequest("This business has no storage limit."))
-		return
-	}
-	if !s.canBuyStorage(ctx, sc) {
-		shared.WriteError(w, r, shared.Forbidden("cannot_buy_storage", "Only the business's Super Admin or an Admin can buy storage."))
 		return
 	}
 	p, err := s.checkPlan(ctx, sc.WS, in.Plan)

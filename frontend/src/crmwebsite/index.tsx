@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IS_NATIVE } from '@crm/api/client';
+import { Navigate } from 'react-router-dom';
 import { RootLoginPage, sharedHost } from '@crm/features/auth/tenant-login-page';
+import { homeFor, isAuthStep, useMe } from '@crm/auth/session';
+import { FullPageLoader } from '@crm/components/states';
 import './styles/website.css';
 import { Header } from './components/layout/Header';
 import { Footer } from './components/layout/Footer';
@@ -17,8 +20,18 @@ import { useReveal } from './hooks/useReveal';
  */
 export function HomePage() {
   const own = !sharedHost(window.location.hostname.toLowerCase());
-  if (IS_NATIVE || own) return <RootLoginPage />;
+  if (IS_NATIVE) return <NativeStart />;
+  if (own) return <RootLoginPage />;
   return <Website />;
+}
+
+/** The phone app opens on "/": straight into the business while still signed in (the app's
+ *  sign-in lasts until the person signs out, D-208); the sign-in only when it isn't. */
+function NativeStart() {
+  const { data: me, isPending } = useMe();
+  if (isPending) return <FullPageLoader />;
+  if (me) return <Navigate to={isAuthStep(me.next) ? me.next : homeFor(me)} replace />;
+  return <RootLoginPage />;
 }
 
 const META: Array<[string, string, string]> = [

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#32145F</color>
+    <color name="ic_launcher_background">#14A394</color>
+    <!-- The opening screen's background: the same as the web opening screen (public/index.html). -->
+    <color name="cz_splash_bg">#F6F7F9</color>
 </resources>

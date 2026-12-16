@@ -256,6 +256,10 @@
   padding-bottom: var(--cf-safe-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--cf-safe-left, env(safe-area-inset-left, 0px));
   padding-right: var(--cf-safe-right, env(safe-area-inset-right, 0px));
+  /* This box already keeps clear of the status and gesture bars, so headers, tab bars and
+     sheets inside it add no second gap of their own (D-205). */
+  --cz-in-top: 0px;
+  --cz-in-bottom: 0px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 /* The strip behind the phone's gesture bar takes the tab bar's colour (D-203). */

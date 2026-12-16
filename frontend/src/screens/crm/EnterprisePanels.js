@@ -404,7 +404,7 @@ const styles = StyleSheet.create({
   viewDocText: { fontSize: 15, fontWeight: '800', color: colors.primary },
   viewDocHint: { fontSize: 12, color: colors.textSecondary },
   viewer: { flex: 1, backgroundColor: colors.bgMuted },
-  viewerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.sm, paddingBottom: 10, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingTop: Platform.OS === 'web' ? 'max(10px, env(safe-area-inset-top))' : 10 },
+  viewerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.sm, paddingBottom: 10, backgroundColor: colors.bgCard, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingTop: Platform.OS === 'web' ? 'max(10px, var(--cz-in-top, var(--cf-safe-top, env(safe-area-inset-top, 0px))))' : 10 },
   viewerBack: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { fontSize: 15, fontWeight: '800', color: colors.textPrimary },
   viewerSub: { fontSize: 12, color: colors.textSecondary },

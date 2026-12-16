@@ -59,7 +59,7 @@ export function rememberBusiness(slug: string, code: string): void {
 }
 
 /** The tenant a URL belongs to: its first segment, unless it is one of the site's own. */
-const SITE = new Set(["crm", "share", "api", ""]);
+const SITE = new Set(["crm", "share", "api", "signup", ""]);
 export function tenantFromPath(pathname: string): string | null {
   const first = pathname.split("/")[1] ?? "";
   return SITE.has(first) ? null : decodeURIComponent(first).toLowerCase();
@@ -75,7 +75,8 @@ export function toTenantPath(path: string): string {
 /** Where to sign in again for the page you are on. */
 export function loginPathFor(pathname: string): string {
   if (pathname.startsWith("/crm/owner")) return "/crm/owner/login";
-  const slug = tenantFromPath(pathname);
+  const inside = /^\/crm\/w\/([^/?#]+)/.exec(pathname);
+  const slug = inside ? tenantOf(decodeURIComponent(inside[1])) : tenantFromPath(pathname);
   return slug ? `/${slug}/login` : "/signup";
 }
 
