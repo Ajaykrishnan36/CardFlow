@@ -2200,3 +2200,9 @@ The strips behind the phone's status bar and gesture bar take the app's colours 
 One loader everywhere: a 3D stack of the logo's record cards that float apart and together while turning (public/index.html styles, CzLoader component). It is the opening screen (shown before any script loads, at least ~1.1 s, ending by diving into the app once the session is known), the full-page and workspace loaders on the desktop, and the phone's loading states. Changing the desktop theme reveals the new colours in a circle from the switch (View Transitions; instant where unsupported or with reduced motion).
 
 Sign-in codes (mobile and email): while the server checks, the six digits lift into a turning 3D ring and a magnifying glass sweeps over them; right code — each digit flips green, a tick pops with a short chime, and the scene dives into the CRM; wrong code — a red shake and the form returns with its message. The check is shown for at least 1.3 s, which adds about 2.8 s to a successful sign-in.
+
+## D-204 — The phone shows only the CRM's own notifications (2026-12-16)
+
+The native app no longer schedules the old CardFlow reminders (every 5 minutes: "log in and connect…", "publish your business…", "back up your contacts…"). Every start clears them — queued and already in the tray — so phones that scheduled them stop showing them.
+
+What the phone shows now is the bell: while the app is open or recently used, each new unread notification of the open business (checked every minute) appears as a phone notification, and tapping it opens its record. The first check of a business only remembers where the list is, so old notifications are never replayed. Settings → Notifications has one switch for this. Alerts while the app is fully closed need server push (Firebase / APNs), which is not set up.

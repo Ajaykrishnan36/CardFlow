@@ -1,45 +1,23 @@
-// Local push notifications for the native Android/iOS shell (Capacitor).
-// No-op everywhere else (regular web/browser use).
+// Phone notifications for the native Android/iOS shell (Capacitor). No-op on the web.
 //
-// Notifications are scheduled per auth state, and the whole queue for the
-// *other* states is cancelled whenever that state changes, so a user never
-// gets a "please log in" nudge after they've logged in, etc.
-//   - logged_out: alternating reminders to log in (ids 1000-4999)
-//   - signed_in: "back up your contacts" nudge (ids 6000-6999)
-// Ids 5000-5999 held the old "go premium" nudge; they are still cancelled so a phone
-// that scheduled them before paid plans were removed stops showing them.
+// The phone only shows the CRM's own notifications — the ones in the bell (D-204). The
+// old CardFlow reminders ("log in…", "publish your business…", "back up your contacts…")
+// are gone; their id ranges are still cleared on every start so a phone that scheduled
+// them stops showing them, including any already sitting in the tray.
 
 const PREFS_KEY = 'cf_notification_prefs';
+const SEEN_KEY = 'cz_notified_upto';
 
-// How far apart the recurring test notifications fire. The product ask was
-// "every 5 minutes" specifically for testing this feature end-to-end.
-const TEST_INTERVAL_MS = 5 * 60 * 1000;
-const TEST_OCCURRENCES = 24;
+// Old reminder ids (never scheduled again, only cleared).
+const RETIRED_RANGES = [
+  { start: 1000, end: 4999 },
+  { start: 5000, end: 5999 },
+  { start: 6000, end: 6999 }
+];
+// CRM notifications are shown with ids from here up, so they never meet the old ones.
+const CRM_ID_BASE = 100000;
 
-const LOGGED_OUT_MESSAGES = {
-  exploreBusiness: {
-    title: 'CardFlow',
-    body: 'Login and connect with business people near you!'
-  },
-  addBusiness: {
-    title: 'CardFlow',
-    body: "Hurry up! Login and publish your business to everyone."
-  }
-};
-
-const SIGNED_IN_MESSAGE = {
-  title: 'CardFlow',
-  body: 'Back up your contacts and keep them safe with CardFlow Cloud.'
-};
-
-// Reserved notification-id ranges so cancelling one bucket never touches another.
-const ID_RANGES = {
-  logged_out: { start: 1000, end: 4999 },
-  retiredPremiumNudge: { start: 5000, end: 5999 },
-  signed_in: { start: 6000, end: 6999 }
-};
-
-const DEFAULT_PREFS = { exploreBusiness: true, addBusiness: true };
+const DEFAULT_PREFS = { crm: true };
 
 export function isNativePlatform() {
   return typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.();
@@ -105,72 +83,109 @@ async function cancelRange(plugin, range) {
   }
 }
 
-function buildSchedule(startId, messages) {
-  const now = Date.now();
-  const notifications = [];
-  let id = startId;
-  for (let i = 1; i <= TEST_OCCURRENCES; i++) {
-    for (const msg of messages) {
-      notifications.push({
-        id: id++,
-        title: msg.title,
-        body: msg.body,
-        schedule: { at: new Date(now + i * TEST_INTERVAL_MS) }
-      });
+/** Clears every old CardFlow reminder: queued ones and ones still in the tray. */
+async function clearRetired(plugin) {
+  for (const range of RETIRED_RANGES) {
+    try {
+      await cancelRange(plugin, range);
+    } catch (e) {
+      /* keep going */
     }
   }
-  return notifications;
-}
-
-// (Re)builds the logged-out reminder queue from scratch based on current
-// prefs — simplest way to keep it in sync whenever a toggle changes.
-export async function rescheduleTestNotifications(prefs = getNotificationPrefs()) {
-  await ensurePlugin();
-  const plugin = cachedPlugin;
-  if (!plugin) return;
-
-  await cancelRange(plugin, ID_RANGES.logged_out);
-
-  const categories = Object.keys(LOGGED_OUT_MESSAGES).filter((key) => prefs[key]);
-  if (categories.length === 0) return;
-
-  const messages = categories.map((key) => LOGGED_OUT_MESSAGES[key]);
-  await plugin.schedule({ notifications: buildSchedule(ID_RANGES.logged_out.start, messages) });
 }
 
 export async function setNotificationPref(key, enabled) {
   const prefs = { ...getNotificationPrefs(), [key]: enabled };
   savePrefs(prefs);
-  await rescheduleTestNotifications(prefs);
   return prefs;
 }
 
-// Schedules the reminder queue for the given auth state and clears whatever
-// was scheduled for the other state. Call this on every login/logout so the phone only ever nudges for the current state.
-export async function syncAuthNotifications(authState) {
+// Kept for the sign-in/sign-out hook (AuthContext): it now only clears the old reminders.
+export async function syncAuthNotifications() {
+  await ensurePlugin();
+  if (!cachedPlugin) return;
+  await clearRetired(cachedPlugin);
+}
+
+function seenUpTo(code) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '{}');
+    return typeof all[code] === 'number' ? all[code] : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function markSeen(code, id) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '{}');
+    all[code] = id;
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(all));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/**
+ * Shows a phone notification for each new unread CRM notification of this business
+ * (D-204). The first look at a business only remembers where the list is, so opening
+ * the app never replays old ones. `items` is the bell's unread list (newest first).
+ */
+export async function notifyCrmNotifications(code, items) {
+  if (!isNativePlatform() || !code || !Array.isArray(items)) return;
+  const newest = items.reduce((m, n) => (typeof n.id === 'number' && n.id > m ? n.id : m), 0);
+  const upto = seenUpTo(code);
+  if (upto === null) {
+    markSeen(code, newest);
+    return;
+  }
+  const fresh = items.filter((n) => typeof n.id === 'number' && n.id > upto && !n.readAt).sort((a, b) => a.id - b.id);
+  if (!fresh.length) return;
+  markSeen(code, Math.max(upto, newest));
+  if (!getNotificationPrefs().crm) return;
   await ensurePlugin();
   const plugin = cachedPlugin;
   if (!plugin) return;
-  const granted = await requestNotificationPermission();
-  if (!granted) return;
-
-  await cancelRange(plugin, ID_RANGES.retiredPremiumNudge);
-  await cancelRange(plugin, ID_RANGES.signed_in);
-
-  if (authState === 'logged_out') {
-    await rescheduleTestNotifications();
-    return;
+  try {
+    const perm = await plugin.checkPermissions();
+    if (perm.display !== 'granted') return;
+    await plugin.schedule({
+      notifications: fresh.slice(-5).map((n) => ({
+        id: CRM_ID_BASE + (n.id % 1000000000),
+        title: n.title || 'Cogniz CRM',
+        body: n.body || (n.actor ? `From ${n.actor}` : ''),
+        extra: { link: n.link || '' }
+      }))
+    });
+  } catch (e) {
+    /* the bell still shows it */
   }
-
-  // Logged in — the "please log in" reminders no longer apply.
-  await cancelRange(plugin, ID_RANGES.logged_out);
-
-  await plugin.schedule({ notifications: buildSchedule(ID_RANGES.signed_in.start, [SIGNED_IN_MESSAGE]) });
 }
 
-// Call once at app startup, before auth state is known — just arms the
-// permission prompt early so it isn't tied to the first notification sync.
+let tapListener = false;
+/** Tapping a phone notification opens what it is about, inside the app. */
+async function listenForTaps() {
+  if (tapListener || !cachedPlugin) return;
+  tapListener = true;
+  try {
+    await cachedPlugin.addListener('localNotificationActionPerformed', (event) => {
+      const link = event?.notification?.extra?.link;
+      if (typeof link !== 'string' || !link.startsWith('/')) return;
+      window.history.pushState({}, '', link);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  } catch (e) {
+    tapListener = false;
+  }
+}
+
+// Call once at app startup: asks for permission, clears the old reminders, and makes a
+// tapped notification open its record.
 export async function initPushNotifications() {
   if (!isNativePlatform()) return;
   await requestNotificationPermission();
+  await ensurePlugin();
+  if (!cachedPlugin) return;
+  await clearRetired(cachedPlugin);
+  await listenForTaps();
 }

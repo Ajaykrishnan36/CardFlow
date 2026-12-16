@@ -5,6 +5,7 @@ import { colors, radii, spacing } from '../theme';
 import { useCrm } from '../context/CrmContext';
 import { crmApi } from '../services/crmApi';
 import { voiceSupported } from '../utils/voice';
+import { notifyCrmNotifications } from '../utils/pushNotifications';
 
 // What the search box says, in the business's words (D-193).
 const HINTS = {
@@ -108,7 +109,14 @@ export function AppHeader({ industry, onOpenDrawer, onOpenSearch, onOpenLink }) 
   const [open, setOpen] = useState(false);
   const refresh = useCallback(() => {
     if (!activeCode) return;
-    crmApi.notifications(activeCode, { unread: '1' }).then((r) => setUnread(r.unread || 0)).catch(() => {});
+    crmApi
+      .notifications(activeCode, { unread: '1' })
+      .then((r) => {
+        setUnread(r.unread || 0);
+        // New ones also show on the phone (native app only, D-204).
+        notifyCrmNotifications(activeCode, r.data || []);
+      })
+      .catch(() => {});
   }, [activeCode]);
   useEffect(() => {
     refresh();

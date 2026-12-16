@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import { Compass, Megaphone } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { colors, spacing, radii, typography } from '../theme';
 import { Card } from './Card';
 import { Toggle } from './Toggle';
@@ -25,31 +25,20 @@ export function NotificationSettings({ onBack }) {
       <Text style={styles.pageTitle}>Notifications</Text>
       <Text style={styles.pageSub}>
         {native
-          ? 'Choose which push notifications you want on this device.'
-          : 'Install the CardFlow app on your phone to receive push notifications.'}
+          ? 'Your phone shows only what arrives in the bell, while the app is open or recently used.'
+          : 'Install the Cogniz CRM app on your phone to get these on your phone.'}
       </Text>
 
       <Card style={styles.card}>
-        <View style={styles.row}>
-          <View style={styles.iconWrap}>
-            <Compass size={18} color={colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.rowTitle}>Explore Businesses</Text>
-            <Text style={styles.rowSub}>Explore new businesses and improve your circle.</Text>
-          </View>
-          <Toggle value={prefs.exploreBusiness} onValueChange={(v) => handleToggle('exploreBusiness', v)} />
-        </View>
-
         <View style={[styles.row, styles.rowLast]}>
           <View style={styles.iconWrap}>
-            <Megaphone size={18} color={colors.primary} />
+            <Bell size={18} color={colors.primary} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.rowTitle}>Grow Your Business</Text>
-            <Text style={styles.rowSub}>Reminders to add your business and get more clients.</Text>
+            <Text style={styles.rowTitle}>CRM notifications</Text>
+            <Text style={styles.rowSub}>The same alerts as the bell — assignments, approvals, mentions and reminders. Nothing else.</Text>
           </View>
-          <Toggle value={prefs.addBusiness} onValueChange={(v) => handleToggle('addBusiness', v)} />
+          <Toggle value={prefs.crm} onValueChange={(v) => handleToggle('crm', v)} />
         </View>
       </Card>
     </ScrollView>
