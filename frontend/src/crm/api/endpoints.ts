@@ -1963,10 +1963,25 @@ export const sharedDocApi = {
 };
 
 /** Facebook & Instagram lead ads (D-212). `base` is '/platform' (owner) or '/w/<code>'. */
-export interface MetaLeadForm { id: string; name: string; status: string; ownerId?: string | null; ownerName: string; leads: number; lastLeadAt?: string | null }
-export interface MetaLeadPage { pageId: string; name: string; picture: string; subscribed: boolean; status: string; lastError: string; lastLeadAt?: string | null; lastSyncAt?: string | null; forms: MetaLeadForm[] }
-export interface MetaLeadEvent { id: string; status: 'new' | 'done' | 'failed'; error: string; leadId?: string | null; name: string; platform: string; campaign: string; ad: string; via: string; receivedAt: string; page: string; form: string }
-export interface MetaLeadsStatus { ready: boolean; canEdit: boolean; webhookReady: boolean; webhookError?: string; pages: MetaLeadPage[]; recent: MetaLeadEvent[]; leadsTotal: number; leadsToday: number; found?: number }
+export interface MetaLeadForm { id: string; name: string; status: string; ownerId?: string | null; ownerName: string; leads: number; lastLeadAt?: string | null; itemObject: string; itemId: string; itemLabel: string; url: string }
+export interface MetaLeadPage { pageId: string; name: string; picture: string; subscribed: boolean; status: string; lastError: string; lastLeadAt?: string | null; lastSyncAt?: string | null; forms: MetaLeadForm[]; url: string; formsUrl: string; leadsUrl: string }
+export interface MetaLeadEvent { id: string; status: 'new' | 'done' | 'failed'; error: string; leadId?: string | null; name: string; platform: string; campaign: string; ad: string; via: string; receivedAt: string; page: string; form: string; campaignId: string; adId: string; campaignUrl: string; adUrl: string }
+export interface MetaLeadsStatus { ready: boolean; canEdit: boolean; webhookReady: boolean; webhookError?: string; pages: MetaLeadPage[]; recent: MetaLeadEvent[]; leadsTotal: number; leadsToday: number; found?: number; adAccounts: number }
+
+export type MetaRange = 'today' | '7d' | '30d' | '90d' | 'all';
+export interface MetaStats { spend: number; impressions: number; reach: number; clicks: number; metaLeads: number; costPerLead: number; crmLeads: number; converted: number }
+export interface MetaCampaign extends MetaStats {
+  id: string; name: string; accountId: string; accountName: string; currency: string; objective: string; status: string; effectiveStatus: string;
+  dailyBudget: number; lifetimeBudget: number; startTime: string; stopTime: string; lastLeadAt?: string | null; fromLeadsOnly: boolean; url: string;
+}
+export interface MetaAdAccount { id: string; name: string; currency: string; status: number; business: string; error: string; expiresAt?: string | null; url: string }
+export interface MetaCampaigns { range: MetaRange; accounts: MetaAdAccount[]; campaigns: MetaCampaign[]; totals: MetaStats; active: number; currency: string; fetchedAt: string; adsManagerUrl: string }
+export interface MetaCampaignAd { id: string; name: string; status?: string; adSet?: string; url: string; stats?: MetaStats }
+export interface MetaCampaignDetail {
+  range: MetaRange; campaign: MetaCampaign; ads: MetaCampaignAd[];
+  days: { date: string; spend: number; impressions: number; clicks: number; leads: number }[];
+  leads: { leadId?: string | null; name: string; ad: string; adId: string; platform: string; receivedAt: string; status: string; owner: string }[];
+}
 
 export function metaLeadsApi(base: string) {
   return {
@@ -1974,6 +1989,11 @@ export function metaLeadsApi(base: string) {
     connect: (back: string) => api<{ url: string }>(`${base}/meta-leads/connect`, { method: 'POST', body: { back, origin: window.location.origin } }),
     check: (pageId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/pages/${enc(pageId)}/check`, { method: 'POST', body: {} }),
     disconnect: (pageId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/pages/${enc(pageId)}`, { method: 'DELETE' }),
-    setOwner: (formId: string, ownerId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/forms/${enc(formId)}`, { method: 'PUT', body: { ownerId } })
+    setOwner: (formId: string, ownerId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/forms/${enc(formId)}`, { method: 'PUT', body: { ownerId } }),
+    setItem: (formId: string, item: { object: string; id: string; label: string }) =>
+      api<MetaLeadsStatus>(`${base}/meta-leads/forms/${enc(formId)}/item`, { method: 'PUT', body: item }),
+    campaigns: (range: MetaRange, refresh = false) => api<MetaCampaigns>(`${base}/meta-leads/campaigns${qs({ range, refresh: refresh ? '1' : undefined })}`),
+    campaign: (id: string, range: MetaRange) => api<MetaCampaignDetail>(`${base}/meta-leads/campaigns/${enc(id)}${qs({ range })}`),
+    removeAdAccount: (id: string) => api<{ ok: boolean }>(`${base}/meta-leads/ad-accounts/${enc(id)}`, { method: 'DELETE' })
   };
 }

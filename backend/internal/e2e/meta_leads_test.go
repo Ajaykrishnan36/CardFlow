@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -49,6 +50,23 @@ func (f *fakeLeadsGraph) handler(t *testing.T) http.Handler {
 				return
 			}
 			ok(map[string]any{"data": []any{map[string]any{"id": "5550001", "name": "Sakthi Hero Page", "access_token": fakePageToken}}})
+		// The ad account shared with the sign-in (D-213).
+		case auth == "long-user-token" && path == "me/adaccounts":
+			ok(map[string]any{"data": []any{map[string]any{"account_id": "777", "name": "Sakthi Ads", "currency": "INR", "account_status": 1}}})
+		case auth == "long-user-token" && path == "act_777/campaigns":
+			ok(map[string]any{"data": []any{
+				map[string]any{"id": "120000111", "name": "New Year Glamour", "objective": "OUTCOME_LEADS", "effective_status": "ACTIVE", "status": "ACTIVE", "daily_budget": "50000", "account_id": "777"},
+				map[string]any{"id": "120000222", "name": "Old Splendor", "objective": "OUTCOME_LEADS", "effective_status": "PAUSED", "status": "PAUSED", "account_id": "777"},
+			}})
+		case auth == "long-user-token" && path == "act_777/insights":
+			ok(map[string]any{"data": []any{map[string]any{"campaign_id": "120000111", "spend": "1500.50", "impressions": "20000", "reach": "9000", "clicks": "410",
+				"actions": []any{map[string]any{"action_type": "lead", "value": "6"}, map[string]any{"action_type": "link_click", "value": "400"}}}}})
+		case auth == "long-user-token" && path == "120000111":
+			ok(map[string]any{"id": "120000111", "name": "New Year Glamour", "effective_status": "ACTIVE", "account_id": "777"})
+		case auth == "long-user-token" && path == "120000111/ads":
+			ok(map[string]any{"data": []any{map[string]any{"id": "ad9", "name": "Glamour reel", "effective_status": "ACTIVE", "adset": map[string]any{"name": "Coimbatore 18-35"}}}})
+		case auth == "long-user-token" && path == "120000111/insights":
+			ok(map[string]any{"data": []any{map[string]any{"ad_id": "ad9", "date_start": "2026-12-30", "spend": "700", "reach": "4000", "clicks": "200", "actions": []any{map[string]any{"action_type": "lead", "value": "3"}}}}})
 		case auth != fakePageToken:
 			fail("Invalid OAuth access token")
 		case path == "5550001/subscribed_apps":
@@ -76,7 +94,7 @@ func (f *fakeLeadsGraph) add(id, name, phone, platform string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.leads[id] = map[string]any{"id": id, "created_time": "2026-12-31T10:00:00+0000", "form_id": "form77", "platform": platform,
-		"campaign_name": "New Year Glamour", "ad_name": "Glamour reel", "adset_name": "Coimbatore 18-35",
+		"campaign_name": "New Year Glamour", "campaign_id": "120000111", "ad_id": "ad9", "ad_name": "Glamour reel", "adset_name": "Coimbatore 18-35",
 		"field_data": []any{
 			map[string]any{"name": "full_name", "values": []any{name}},
 			map[string]any{"name": "phone_number", "values": []any{phone}},
@@ -233,6 +251,66 @@ func TestMetaLeadAds(t *testing.T) {
 	}
 	if pv := get(t, boss, ws, "leads", priya); pv["source"] != "instagram_ad" {
 		t.Fatalf("Instagram lead: %v", pv)
+	}
+
+	// Campaigns (D-213): status, budget and Meta's numbers from the shared ad account, next to
+	// the leads each campaign brought into the CRM, with a link to the campaign in Ads Manager.
+	cs := call(t, "GET", a+"/meta-leads/campaigns?range=all", boss, nil)
+	want(t, cs, 200, "campaigns")
+	camps := cs.list("campaigns")
+	if len(camps) != 2 || len(cs.list("accounts")) != 1 {
+		t.Fatalf("two campaigns from one ad account: %s", cs.Raw)
+	}
+	c0 := camps[0].(map[string]any)
+	if c0["id"] != "120000111" || c0["effectiveStatus"] != "ACTIVE" || c0["spend"] != 1500.5 || c0["metaLeads"] != float64(6) || c0["crmLeads"] != float64(3) ||
+		c0["dailyBudget"] != float64(500) || !strings.Contains(c0["url"].(string), "selected_campaign_ids=120000111") || !strings.Contains(c0["url"].(string), "act=777") {
+		t.Fatalf("running campaign first, with its numbers and Ads Manager link: %v", c0)
+	}
+	if c1 := camps[1].(map[string]any); c1["effectiveStatus"] != "PAUSED" || c1["crmLeads"] != float64(0) {
+		t.Fatalf("paused campaign: %v", c1)
+	}
+	for _, e := range call(t, "GET", a+"/meta-leads", boss, nil).list("recent") {
+		if m := e.(map[string]any); !strings.Contains(m["campaignUrl"].(string), "selected_campaign_ids=120000111") {
+			t.Fatalf("each lead links to its campaign: %v", m)
+		}
+	}
+	cd := call(t, "GET", a+"/meta-leads/campaigns/120000111?range=all", boss, nil)
+	want(t, cd, 200, "one campaign")
+	if len(cd.list("ads")) != 1 || len(cd.list("leads")) != 3 {
+		t.Fatalf("its ads and its leads: %s", cd.Raw)
+	}
+	// The other business signed in with the same Facebook login, so it may see that ad
+	// account's campaigns — but never this business's leads.
+	if r := call(t, "GET", b+"/meta-leads/campaigns/120000111?range=all", other, nil); r.Status == 200 && len(r.list("leads")) != 0 {
+		t.Fatalf("another business sees no leads of ours: %s", r.Raw)
+	}
+	for _, c := range call(t, "GET", b+"/meta-leads/campaigns?range=all", other, nil).list("campaigns") {
+		if c.(map[string]any)["crmLeads"] != float64(0) {
+			t.Fatalf("another business's CRM numbers are its own: %v", c)
+		}
+	}
+	// The bike / product a form is about: only a real product id is taken; clearing works.
+	if r := call(t, "PUT", a+"/meta-leads/forms/form77/item", boss, map[string]any{"object": "accounts", "id": "x"}); r.Status != 422 {
+		t.Fatalf("bad product refused: %d", r.Status)
+	}
+	want(t, call(t, "PUT", a+"/meta-leads/forms/form77/item", boss, map[string]any{"id": ""}), 200, "clear the form's product")
+
+	// Meta's testing tool sends placeholders ("<test lead: dummy data for phone_number>"):
+	// the lead is still saved, with what was sent kept in its description.
+	fake.add("lead-004", "<test lead: dummy data for full_name>", "<test lead: dummy data for phone_number>", "fb")
+	chk = call(t, "POST", a+"/meta-leads/pages/5550001/check", boss, map[string]any{})
+	if chk.at("found") != float64(1) {
+		t.Fatalf("placeholder lead found: %s", chk.Raw)
+	}
+	for _, e := range chk.list("recent") {
+		if m := e.(map[string]any); m["id"] == "lead-004" {
+			if m["status"] != "done" {
+				t.Fatalf("placeholder lead saved: %v", m)
+			}
+			if d := get(t, boss, ws, "leads", m["leadId"].(string)); !strings.Contains(fmt.Sprint(d["description"]), "dummy data for phone_number") {
+				t.Fatalf("what was sent is kept: %v", d)
+			}
+		}
 	}
 
 	// The other business sees none of it and can't touch the Page.

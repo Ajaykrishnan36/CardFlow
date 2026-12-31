@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, Megaphone, RefreshCw, Unplug } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Megaphone, RefreshCw, Unplug } from 'lucide-react';
 import { isApiError } from '@crm/api/client';
-import { metaLeadsApi, workspaceAdminApi, type MetaLeadPage, type MetaLeadsStatus } from '@crm/api/endpoints';
+import { metaLeadsApi, recordsApiFor, workspaceAdminApi, type MetaLeadPage, type MetaLeadsStatus } from '@crm/api/endpoints';
+import type { LookupTarget } from '@crm/api/types';
+import { SearchSelect } from '@crm/components/ui/search-select';
+import { cn } from '@crm/lib/utils';
+import { MetaCampaignsPanel } from './meta-campaigns';
 import { Badge, Card, CardHeader } from '@crm/components/ui/card';
 import { Button } from '@crm/components/ui/button';
 import { Select } from '@crm/components/ui/form-controls';
@@ -39,6 +43,14 @@ function Instagram({ className }: { className?: string }) {
   );
 }
 
+function Ext({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+      {children} <ExternalLink className="size-3" />
+    </a>
+  );
+}
+
 const when = (v?: string | null) => (v ? new Date(v).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 
 /**
@@ -66,6 +78,25 @@ export function MetaLeadsPage() {
   });
   const set = (s: MetaLeadsStatus) => qc.setQueryData(key, s);
   const [leaving, setLeaving] = useState<MetaLeadPage | null>(null);
+  const [tab, setTab] = useState<'campaigns' | 'pages'>('campaigns');
+  // The business's bikes / products, for "Bike / product" on each form.
+  const items = useQuery({
+    queryKey: ['meta-leads-items', apiBase],
+    queryFn: async () => {
+      const rec = recordsApiFor(apiBase);
+      for (const object of ['catalog_items', 'products'] as const) {
+        try {
+          const list = await rec.lookup(object as LookupTarget, '');
+          if (list.length) return { object, options: list.map((v) => ({ value: v.id, label: v.label })) };
+        } catch {
+          /* this business doesn't have it */
+        }
+      }
+      return { object: 'products' as const, options: [] as { value: string; label: string }[] };
+    },
+    enabled: Boolean(q.data?.canEdit),
+    staleTime: 300_000
+  });
 
   // Back from Facebook: say how it went, then clean the address.
   useEffect(() => {
@@ -113,6 +144,18 @@ export function MetaLeadsPage() {
     onError: (e) => toast.error(errText(e))
   });
 
+  const setItem = useMutation({
+    mutationFn: ({ formId, id }: { formId: string; id: string }) => {
+      const label = items.data?.options.find((o) => o.value === id)?.label ?? '';
+      return api.setItem(formId, { object: id ? items.data?.object ?? 'products' : '', id, label });
+    },
+    onSuccess: (s) => {
+      set(s);
+      toast.success('Saved. Leads from this form come in with this bike / product.');
+    },
+    onError: (e) => toast.error(errText(e))
+  });
+
   if (q.isError) return <PageContainer><ErrorState title="Couldn’t load Facebook & Instagram leads" onRetry={() => void q.refetch()} /></PageContainer>;
   if (!q.data) return <PageContainer><Skeleton className="h-6 w-56" /><Skeleton className="mt-4 h-60 w-full" /></PageContainer>;
   const s = q.data;
@@ -139,7 +182,31 @@ export function MetaLeadsPage() {
         </Card>
       ) : null}
 
-      {s.pages.length > 0 && !s.webhookReady ? (
+      {s.pages.length > 0 ? (
+        <div className="mb-4 flex gap-1 border-b">
+          {(
+            [
+              ['campaigns', 'Campaigns'],
+              ['pages', 'Pages, forms & leads']
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              className={cn('-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors', tab === k ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {s.pages.length > 0 && tab === 'campaigns' ? (
+        <MetaCampaignsPanel apiBase={apiBase} uiBase={uiBase} onConnect={() => connect.mutate()} connecting={connect.isPending} canConnect={s.canEdit && s.ready} />
+      ) : null}
+
+      {s.pages.length > 0 && tab === 'pages' && !s.webhookReady ? (
         <p className="mb-4 rounded-lg bg-muted/60 p-3 text-sm text-muted-foreground">
           New leads are picked up every 5 minutes on this server. They arrive within seconds once Meta can reach the server’s webhook.
         </p>
@@ -157,7 +224,7 @@ export function MetaLeadsPage() {
         </Card>
       ) : null}
 
-      {s.pages.map((p) => (
+      {(tab === 'pages' ? s.pages : []).map((p) => (
         <Card key={p.pageId} className="mb-4">
           <CardHeader
             title={
@@ -166,7 +233,14 @@ export function MetaLeadsPage() {
                 {p.name}
               </span>
             }
-            description={`Last lead ${when(p.lastLeadAt)} · last checked ${when(p.lastSyncAt)}`}
+            description={
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>Last lead {when(p.lastLeadAt)} · last checked {when(p.lastSyncAt)}</span>
+                <Ext href={p.url}>View Page</Ext>
+                <Ext href={p.formsUrl}>Lead forms</Ext>
+                <Ext href={p.leadsUrl}>Leads Center</Ext>
+              </span>
+            }
             actions={p.subscribed && !p.lastError ? <Badge tone="success"><CheckCircle2 className="size-3" /> Receiving leads</Badge> : <Badge tone="warning">Needs attention</Badge>}
           />
           {p.lastError ? <p className="mx-5 mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{p.lastError}</p> : null}
@@ -180,8 +254,26 @@ export function MetaLeadsPage() {
                   <div key={f.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{f.name || f.id}</p>
-                      <p className="text-xs text-muted-foreground">{f.leads} lead{f.leads === 1 ? '' : 's'} · last {when(f.lastLeadAt)}{f.status && f.status !== 'ACTIVE' ? ` · ${f.status.toLowerCase()}` : ''}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                        <span>{f.leads} lead{f.leads === 1 ? '' : 's'} · last {when(f.lastLeadAt)}{f.status && f.status !== 'ACTIVE' ? ` · ${f.status.toLowerCase()}` : ''}</span>
+                        <Ext href={f.url}>View form</Ext>
+                      </p>
                     </div>
+                    {s.canEdit ? (
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        Bike / product
+                        <div className="w-52">
+                          <SearchSelect
+                            value={f.itemId}
+                            onChange={(v) => setItem.mutate({ formId: f.id, id: v })}
+                            options={[{ value: '', label: 'None' }, ...(items.data?.options ?? []), ...(f.itemId && !items.data?.options.some((o) => o.value === f.itemId) ? [{ value: f.itemId, label: f.itemLabel || 'Chosen product' }] : [])]}
+                            placeholder="Any"
+                            disabled={setItem.isPending}
+                            emptyText="No product matches."
+                          />
+                        </div>
+                      </label>
+                    ) : null}
                     {s.canEdit && !owner ? (
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">
                         Leads go to
@@ -209,6 +301,7 @@ export function MetaLeadsPage() {
         </Card>
       ))}
 
+      {tab === 'pages' || s.pages.length === 0 ? (
       <Card className="mt-4">
         <CardHeader title="Latest ad leads" description="Updates by itself. Each one is a lead in the CRM, with its source set to Facebook ad or Instagram ad." />
         {s.recent.length === 0 ? (
@@ -243,7 +336,16 @@ export function MetaLeadsPage() {
                         {e.platform || 'Facebook'}
                       </span>
                     </td>
-                    <td className="max-w-[260px] truncate px-4 py-2.5 text-muted-foreground">{[e.campaign, e.ad].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="max-w-[280px] px-4 py-2.5 text-muted-foreground">
+                      {e.campaign ? (
+                        <span className="block truncate">
+                          {e.campaignUrl ? <a href={e.campaignUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">{e.campaign}</a> : e.campaign}
+                          {e.ad ? <> · {e.adUrl ? <a href={e.adUrl} target="_blank" rel="noreferrer" className="hover:underline">{e.ad}</a> : e.ad}</> : null}
+                        </span>
+                      ) : (
+                        <span title="Sent straight to the form, not through an ad">No ad (form only)</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-muted-foreground">{e.form || '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{when(e.receivedAt)}</td>
                   </tr>
@@ -253,6 +355,7 @@ export function MetaLeadsPage() {
           </div>
         )}
       </Card>
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(leaving)}

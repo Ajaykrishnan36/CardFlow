@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -368,16 +369,26 @@ func (h *Handler) metaConnectPages(ctx context.Context, st *metaState, code stri
 	}
 	// A long-lived user token gives Page tokens that don't expire.
 	lq := url.Values{"grant_type": {"fb_exchange_token"}, "client_id": {waAppID()}, "client_secret": {waAppSecret()}, "fb_exchange_token": {userToken}}
+	expires := time.Now().Add(time.Hour)
 	if out, err := metaCall(ctx, http.MethodGet, waGraphBase()+"/oauth/access_token?"+lq.Encode(), ""); err == nil {
 		if t, _ := out["access_token"].(string); t != "" {
 			userToken = t
+			expires = time.Now().AddDate(0, 0, 60)
+			if s, ok := out["expires_in"].(float64); ok && s > 0 {
+				expires = time.Now().Add(time.Duration(s) * time.Second)
+			}
 		}
 	}
+	// The ad accounts shared too: their campaigns show in the CRM.
+	accounts := h.metaSaveAdAccounts(ctx, st, userToken, expires)
 	acc, err := metaCall(ctx, http.MethodGet, "me/accounts?fields=id,name,access_token,picture{url}&limit=100", userToken)
 	if err != nil {
 		return 0, fmt.Errorf("Couldn't read your Facebook Pages: %v", err)
 	}
 	data, _ := acc["data"].([]any)
+	if len(data) == 0 && accounts > 0 {
+		return 0, nil
+	}
 	if len(data) == 0 {
 		return 0, errors.New("No Facebook Page was shared. Press “Connect Facebook” again and tick the Pages whose leads you want.")
 	}
@@ -477,7 +488,7 @@ func (h *Handler) metaProcess(ctx context.Context, leadgenID string) {
 		fail(errors.New("The Page isn't connected any more."))
 		return
 	}
-	lead, err := metaCall(ctx, http.MethodGet, leadgenID+"?fields=created_time,field_data,ad_id,ad_name,adset_name,campaign_name,form_id,platform,is_organic", p.Token)
+	lead, err := metaCall(ctx, http.MethodGet, leadgenID+"?fields=created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform,is_organic", p.Token)
 	if err != nil {
 		fail(err)
 		h.metaPageError(ctx, p, err)
@@ -495,6 +506,7 @@ type metaLead struct {
 	Name, First, Last, Phone, Email, City, State, Zip, Country, Company, Title string
 	Extra                                                                      []string
 	Platform, Campaign, AdName, AdSet, FormID                                  string
+	CampaignID, AdSetID, AdID                                                  string
 	Organic                                                                    bool
 	Created                                                                    *time.Time
 }
@@ -505,6 +517,9 @@ func readMetaLead(v map[string]any) metaLead {
 	l.Campaign, _ = v["campaign_name"].(string)
 	l.AdName, _ = v["ad_name"].(string)
 	l.AdSet, _ = v["adset_name"].(string)
+	l.CampaignID, _ = v["campaign_id"].(string)
+	l.AdSetID, _ = v["adset_id"].(string)
+	l.AdID, _ = v["ad_id"].(string)
 	l.FormID, _ = v["form_id"].(string)
 	l.Organic, _ = v["is_organic"].(bool)
 	if s, _ := v["created_time"].(string); s != "" {
@@ -589,10 +604,11 @@ func (l metaLead) sourceName() string {
 func (h *Handler) metaSaveLead(ctx context.Context, p *metaPage, leadgenID string, raw map[string]any) error {
 	l := readMetaLead(raw)
 	formID := l.FormID
-	var formName string
+	var formName, itemObject, itemID, itemLabel string
 	var owner *uuid.UUID
 	if formID != "" {
-		_ = h.store.Pool.QueryRow(ctx, `SELECT name, owner_id FROM crm.meta_lead_forms WHERE form_id = $1`, formID).Scan(&formName, &owner)
+		_ = h.store.Pool.QueryRow(ctx, `SELECT name, owner_id, item_object, item_id, item_label FROM crm.meta_lead_forms WHERE form_id = $1`, formID).
+			Scan(&formName, &owner, &itemObject, &itemID, &itemLabel)
 	}
 	if owner == nil {
 		owner = p.ConnectedBy
@@ -617,7 +633,7 @@ func (h *Handler) metaSaveLead(ctx context.Context, p *metaPage, leadgenID strin
 	if formName != "" {
 		origin += " “" + formName + "”"
 	}
-	note := joinNonEmpty("\n", strings.Join(l.Extra, "\n"), prefixed("Campaign: ", l.Campaign), prefixed("Ad set: ", l.AdSet), prefixed("Ad: ", l.AdName))
+	note := joinNonEmpty("\n", prefixed("Interested in: ", itemLabel), strings.Join(l.Extra, "\n"), prefixed("Campaign: ", l.Campaign), prefixed("Ad set: ", l.AdSet), prefixed("Ad: ", l.AdName))
 	if l.Organic {
 		note = joinNonEmpty("\n", note, "Came from the form without an ad (organic).")
 	}
@@ -654,11 +670,46 @@ func (h *Handler) metaSaveLead(ctx context.Context, p *metaPage, leadgenID strin
 		if owner != nil {
 			values["ownerId"] = owner.String()
 		}
+		// The bike / product the form is about.
+		if itemID != "" {
+			if itemObject == "products" {
+				values["productId"] = itemID
+			} else if itemObject == "catalog_items" {
+				values["preferredItemId"] = itemID
+			}
+		}
 		clean(values)
 		if values["email"] != nil && !strings.Contains(l.Email, "@") {
 			delete(values, "email")
 		}
 		row, err := h.createRecord(ctx, tx, p.WS, spec, sys, values)
+		// A field the CRM won't take (a phone with letters, Meta's test placeholders, a bike
+		// that was deleted) mustn't lose the lead: save it without those fields and keep what
+		// was sent in the description.
+		for try := 0; err != nil && try < 2; try++ {
+			var ve *shared.Error
+			if !errors.As(err, &ve) || len(ve.FieldErrors) == 0 {
+				break
+			}
+			var kept []string
+			for k := range ve.FieldErrors {
+				if v, ok := values[k]; ok {
+					if k != "productId" && k != "preferredItemId" {
+						kept = append(kept, fmt.Sprintf("%s: %v", fieldLabel(spec, k), v))
+					}
+					delete(values, k)
+				}
+			}
+			if len(kept) == 0 {
+				break
+			}
+			if _, ok := values["lastName"]; !ok {
+				values["lastName"] = "Facebook lead"
+			}
+			sort.Strings(kept)
+			values["description"] = joinNonEmpty("\n", fmt.Sprint(values["description"]), "As sent: "+strings.Join(kept, "; "))
+			row, err = h.createRecord(ctx, tx, p.WS, spec, sys, values)
+		}
 		if err != nil {
 			return err
 		}
@@ -669,8 +720,9 @@ func (h *Handler) metaSaveLead(ctx context.Context, p *metaPage, leadgenID strin
 		return err
 	}
 	_, _ = h.store.Pool.Exec(ctx, `UPDATE crm.meta_lead_events SET status = 'done', error = '', lead_id = $2, name = $3, platform = $4, campaign = $5, ad_name = $6,
-		form_id = COALESCE(NULLIF($7, ''), form_id), lead_created_at = $8, tries = tries + 1, processed_at = now() WHERE leadgen_id = $1`,
-		leadgenID, leadID, name, l.sourceName(), l.Campaign, l.AdName, formID, l.Created)
+		form_id = COALESCE(NULLIF($7, ''), form_id), lead_created_at = $8, tries = tries + 1, processed_at = now(),
+		campaign_id = $9, adset_id = $10, ad_id = $11 WHERE leadgen_id = $1`,
+		leadgenID, leadID, name, l.sourceName(), l.Campaign, l.AdName, formID, l.Created, l.CampaignID, l.AdSetID, l.AdID)
 	_, _ = h.store.Pool.Exec(ctx, `UPDATE crm.meta_lead_pages SET last_lead_at = now(), last_error = '' WHERE id = $1`, p.ID)
 	if formID != "" {
 		_, _ = h.store.Pool.Exec(ctx, `UPDATE crm.meta_lead_forms SET leads = leads + 1, last_lead_at = now() WHERE form_id = $1`, formID)
@@ -883,39 +935,46 @@ func (h *Handler) metaStatus(ctx context.Context, sc *Scope) (map[string]any, er
 		Status     string     `json:"status"`
 		OwnerID    *uuid.UUID `json:"ownerId"`
 		OwnerName  string     `json:"ownerName"`
+		ItemObject string     `json:"itemObject"`
+		ItemID     string     `json:"itemId"`
+		ItemLabel  string     `json:"itemLabel"`
+		URL        string     `json:"url"`
 		Leads      int        `json:"leads"`
 		LastLeadAt *time.Time `json:"lastLeadAt"`
 	}
 	pageViews := []map[string]any{}
 	for _, p := range pages {
 		forms := []formView{}
-		rows, err := h.store.Pool.Query(ctx, `SELECT f.form_id, f.name, f.status, f.owner_id, COALESCE(i.display_name, ''), f.leads, f.last_lead_at
+		rows, err := h.store.Pool.Query(ctx, `SELECT f.form_id, f.name, f.status, f.owner_id, COALESCE(i.display_name, ''), f.leads, f.last_lead_at, f.item_object, f.item_id, f.item_label
 			FROM crm.meta_lead_forms f LEFT JOIN crm.identities i ON i.id = f.owner_id WHERE f.page_id = $1 ORDER BY f.name`, p.PageID)
 		if err == nil {
 			for rows.Next() {
 				var f formView
-				if rows.Scan(&f.ID, &f.Name, &f.Status, &f.OwnerID, &f.OwnerName, &f.Leads, &f.LastLeadAt) == nil {
+				if rows.Scan(&f.ID, &f.Name, &f.Status, &f.OwnerID, &f.OwnerName, &f.Leads, &f.LastLeadAt, &f.ItemObject, &f.ItemID, &f.ItemLabel) == nil {
+					f.URL = metaFormURL(p.PageID)
 					forms = append(forms, f)
 				}
 			}
 			rows.Close()
 		}
 		pageViews = append(pageViews, map[string]any{"pageId": p.PageID, "name": p.Name, "picture": p.Picture, "subscribed": p.Subscribed,
-			"status": p.Status, "lastError": p.Error, "lastLeadAt": p.LastLeadAt, "lastSyncAt": p.LastSyncAt, "forms": forms})
+			"status": p.Status, "lastError": p.Error, "lastLeadAt": p.LastLeadAt, "lastSyncAt": p.LastSyncAt, "forms": forms, "url": "https://www.facebook.com/" + p.PageID,
+			"formsUrl": metaFormURL(p.PageID), "leadsUrl": "https://business.facebook.com/latest/leads_center?asset_id=" + p.PageID})
 	}
 	recent := []map[string]any{}
 	rows, err := h.store.Pool.Query(ctx, `SELECT e.leadgen_id, e.status, e.error, e.lead_id, e.name, e.platform, e.campaign, e.ad_name, e.via, e.received_at,
-			COALESCE(p.page_name, ''), COALESCE(f.name, '')
+			COALESCE(p.page_name, ''), COALESCE(f.name, ''), e.campaign_id, e.ad_id
 		FROM crm.meta_lead_events e LEFT JOIN crm.meta_lead_pages p ON p.page_id = e.page_id LEFT JOIN crm.meta_lead_forms f ON f.form_id = e.form_id
 		WHERE e.workspace_id = $1 ORDER BY e.received_at DESC LIMIT 25`, sc.WS)
 	if err == nil {
 		for rows.Next() {
-			var id, status, errText, name, platform, campaign, ad, via, page, form string
+			var id, status, errText, name, platform, campaign, ad, via, page, form, campaignID, adID string
 			var leadID *uuid.UUID
 			var at time.Time
-			if rows.Scan(&id, &status, &errText, &leadID, &name, &platform, &campaign, &ad, &via, &at, &page, &form) == nil {
+			if rows.Scan(&id, &status, &errText, &leadID, &name, &platform, &campaign, &ad, &via, &at, &page, &form, &campaignID, &adID) == nil {
 				recent = append(recent, map[string]any{"id": id, "status": status, "error": errText, "leadId": leadID, "name": name, "platform": platform,
-					"campaign": campaign, "ad": ad, "via": via, "receivedAt": at, "page": page, "form": form})
+					"campaign": campaign, "ad": ad, "via": via, "receivedAt": at, "page": page, "form": form,
+					"campaignId": campaignID, "adId": adID, "campaignUrl": h.metaCampaignURL(ctx, sc.WS, campaignID), "adUrl": h.metaAdURL(ctx, sc.WS, campaignID, adID)})
 			}
 		}
 		rows.Close()
@@ -926,7 +985,9 @@ func (h *Handler) metaStatus(ctx context.Context, sc *Scope) (map[string]any, er
 	metaHook.Lock()
 	hookOK, hookErr := metaHook.ok, metaHook.err
 	metaHook.Unlock()
-	return map[string]any{"ready": metaReady(), "canEdit": canEditBusiness(sc), "pages": pageViews, "recent": recent,
+	var adAccounts int
+	_ = h.store.Pool.QueryRow(ctx, `SELECT count(*) FROM crm.meta_ad_accounts WHERE workspace_id = $1`, sc.WS).Scan(&adAccounts)
+	return map[string]any{"ready": metaReady(), "canEdit": canEditBusiness(sc), "pages": pageViews, "recent": recent, "adAccounts": adAccounts,
 		"leadsTotal": total, "leadsToday": today, "webhookReady": hookOK, "webhookError": hookErr}, nil
 }
 
