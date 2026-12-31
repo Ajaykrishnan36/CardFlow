@@ -108,6 +108,8 @@ func New(ctx context.Context, pool *pgxpool.Pool, cardflowEnv string) *Module {
 		slog.Info("CRM WhatsApp notices are off: set WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TEMPLATE")
 	}
 	m.records = records.NewHandler(st, cfg, m.platform, recordMailer{mailer})
+	// Ad leads the webhook missed are picked up every few minutes (D-212).
+	m.records.StartMetaLeads()
 	// Members are paid for with Razorpay (D-164).
 	m.billing = billing.New(st.Pool, billing.LoadConfig())
 	m.records.SetBilling(m.billing)

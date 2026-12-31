@@ -29,6 +29,7 @@ func OwnerCapabilities() Capabilities {
 			// What the website brought in (D-181): the same leads, filtered.
 			{Key: "call_requests", Label: "Call requests", Path: "/crm/owner/leads?requestType=call", Icon: "phone", Group: "Platform CRM", Available: true},
 			{Key: "website_enquiries", Label: "Website enquiries", Path: "/crm/owner/leads?requestType=enquiry", Icon: "message-square", Group: "Platform CRM", Available: true},
+			{Key: "meta_leads", Label: "Facebook & Instagram leads", Path: "/crm/owner/meta-leads", Icon: "megaphone", Group: "Platform CRM", Available: true},
 			// Contacts = the people (one mobile number each) who created a CRM; Apps = their
 			// businesses (D-161). The Platform CRM contacts list is reached from here, not the menu.
 			{Key: "customers", Label: "Contacts", Path: "/crm/owner/customers", Icon: "users", Group: "Administration", Available: true},

@@ -89,7 +89,9 @@ func opts(pairs ...string) []Option {
 var (
 	salutations = opts("Mr.", "Mr.", "Ms.", "Ms.", "Mrs.", "Mrs.", "Dr.", "Dr.", "Prof.", "Prof.")
 	sources     = opts("manual", "Manual entry", "web", "Website", "phone", "Phone inquiry", "email", "Email", "referral", "Referral",
-		"partner", "Partner", "event", "Event", "social", "Social media", "advertisement", "Advertisement", "business_card", "Business card", "directory", "Business directory", "app_signup", "App sign-up", "other", "Other")
+		"partner", "Partner", "event", "Event", "social", "Social media", "advertisement", "Advertisement", "business_card", "Business card", "directory", "Business directory", "app_signup", "App sign-up",
+		// Where ad and chat leads come from (D-212).
+		"facebook_ad", "Facebook ad", "instagram_ad", "Instagram ad", "whatsapp", "WhatsApp", "google_ad", "Google ad", "youtube", "YouTube", "other", "Other")
 	ratings    = opts("hot", "Hot", "warm", "Warm", "cold", "Cold")
 	industries = opts("agriculture", "Agriculture", "automotive", "Automotive", "banking", "Banking & finance", "construction", "Construction",
 		"consulting", "Consulting", "education", "Education", "energy", "Energy & utilities", "entertainment", "Media & entertainment",
@@ -255,6 +257,8 @@ var leadSpec = objectSpec{
 			{ID: "qualification", Title: "Qualification", Columns: 2, Fields: []string{
 				"annualRevenue", "employees", "score", "nextFollowUpAt", "userType", "intendedRoleKey", "tags"}},
 			{ID: "address", Title: "Address information", Columns: 2, Fields: []string{"street", "city", "state", "postalCode", "country"}},
+			// Ad leads say which campaign, ad and form brought them (D-212).
+			{ID: "origin", Title: "Where this lead came from", Columns: 2, Fields: []string{"adCampaign", "adName", "adForm"}},
 			{ID: "description", Title: "Description", Columns: 1, Fields: []string{"description"}},
 			{ID: "conversion", Title: "Conversion", Columns: 2, Fields: []string{"convertedAt", "convertedAccountId", "convertedContactId", "identityId"}},
 			systemSection,

@@ -1961,3 +1961,19 @@ export function waApi(code: string) {
 export const sharedDocApi = {
   quote: (token: string) => api<SharedQuote>(`/public/shared/${enc(token)}`)
 };
+
+/** Facebook & Instagram lead ads (D-212). `base` is '/platform' (owner) or '/w/<code>'. */
+export interface MetaLeadForm { id: string; name: string; status: string; ownerId?: string | null; ownerName: string; leads: number; lastLeadAt?: string | null }
+export interface MetaLeadPage { pageId: string; name: string; picture: string; subscribed: boolean; status: string; lastError: string; lastLeadAt?: string | null; lastSyncAt?: string | null; forms: MetaLeadForm[] }
+export interface MetaLeadEvent { id: string; status: 'new' | 'done' | 'failed'; error: string; leadId?: string | null; name: string; platform: string; campaign: string; ad: string; via: string; receivedAt: string; page: string; form: string }
+export interface MetaLeadsStatus { ready: boolean; canEdit: boolean; webhookReady: boolean; webhookError?: string; pages: MetaLeadPage[]; recent: MetaLeadEvent[]; leadsTotal: number; leadsToday: number; found?: number }
+
+export function metaLeadsApi(base: string) {
+  return {
+    status: () => api<MetaLeadsStatus>(`${base}/meta-leads`),
+    connect: (back: string) => api<{ url: string }>(`${base}/meta-leads/connect`, { method: 'POST', body: { back, origin: window.location.origin } }),
+    check: (pageId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/pages/${enc(pageId)}/check`, { method: 'POST', body: {} }),
+    disconnect: (pageId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/pages/${enc(pageId)}`, { method: 'DELETE' }),
+    setOwner: (formId: string, ownerId: string) => api<MetaLeadsStatus>(`${base}/meta-leads/forms/${enc(formId)}`, { method: 'PUT', body: { ownerId } })
+  };
+}

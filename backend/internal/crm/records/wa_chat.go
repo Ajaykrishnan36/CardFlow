@@ -1180,7 +1180,7 @@ func (h *Handler) waMatch(ctx context.Context, a *waAccount, peer, name string) 
 	if lead != "" || contact != "" {
 		return
 	}
-	vals := map[string]any{"lastName": firstNonEmpty(strings.TrimSpace(name), "WhatsApp +"+peer), "mobile": "+" + peer, "description": "Started a chat on WhatsApp."}
+	vals := map[string]any{"lastName": firstNonEmpty(strings.TrimSpace(name), "WhatsApp +"+peer), "mobile": "+" + peer, "source": "whatsapp", "description": "Started a chat on WhatsApp."}
 	if a.ConnectedBy != nil {
 		vals["ownerId"] = a.ConnectedBy.String()
 	}

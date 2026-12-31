@@ -50,7 +50,7 @@ var platformLeadKeep = map[string]bool{
 	"organization": true, "teamSize": true, "industry": true, "businessType": true, "phone": true, "businessEmail": true,
 	"taxIdType": true, "taxId": true, "plan": true, "requestType": true, "lookingFor": true, "callStatus": true, "preferredDate": true, "preferredTime": true,
 	"currentMethod": true, "challenge": true, "subject": true, "enquiryCategory": true,
-	"status": true, "lostReason": true, "source": true, "description": true,
+	"status": true, "lostReason": true, "source": true, "description": true, "adCampaign": true, "adName": true, "adForm": true,
 	"convertedAt": true, "convertedContactId": true, "identityId": true,
 	"code": true, "ownerId": true, "createdBy": true, "createdAt": true, "updatedBy": true, "updatedAt": true,
 }
@@ -63,6 +63,7 @@ var platformLeadLayout = Layout{
 			"organization", "teamSize", "industry", "businessType", "phone", "businessEmail", "taxIdType", "taxId"}},
 		{ID: "request", Title: "Request", Columns: 2, Fields: []string{"requestType", "source", "callStatus", "preferredDate", "preferredTime",
 			"subject", "enquiryCategory", "currentMethod", "challenge", "lookingFor"}},
+		{ID: "origin", Title: "Where this lead came from", Columns: 2, Fields: []string{"adCampaign", "adName", "adForm"}},
 		{ID: "plan", Title: "Plan & status", Columns: 2, Fields: []string{"plan", "status", "lostReason"}},
 		{ID: "description", Title: "Notes", Columns: 1, Fields: []string{"description"}},
 		{ID: "conversion", Title: "Approval", Columns: 2, Fields: []string{"convertedAt", "convertedContactId", "identityId"}},

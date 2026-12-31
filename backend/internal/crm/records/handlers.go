@@ -78,6 +78,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(identity.RequireOwner, h.ownerScope)
 		h.mountRecords(r, "/platform")
 		r.Post("/platform/crm/{object}/{id}/login", h.handleGiveLogin)
+		// The owner's own CRM takes ad leads too (D-212).
+		r.Get("/platform/meta-leads", h.handleMetaStatus)
+		r.Post("/platform/meta-leads/connect", h.handleMetaConnect)
+		r.Post("/platform/meta-leads/pages/{pageId}/check", h.handleMetaCheck)
+		r.Delete("/platform/meta-leads/pages/{pageId}", h.handleMetaDisconnect)
+		r.Put("/platform/meta-leads/forms/{formId}", h.handleMetaForm)
 		h.objectRoutes(r)
 	})
 	r.Route("/w/{code}", func(r chi.Router) {
@@ -199,6 +205,12 @@ func (h *Handler) workspaceRoutes(r chi.Router) {
 	r.Get("/mobile/covers", h.handleCovers)
 	r.Post("/catalog_items/{id}/variants", h.handleBuildVariants)
 	r.Get("/legal/workload", h.handleLegalWorkload)
+	// Facebook & Instagram lead ads (D-212).
+	r.Get("/meta-leads", h.handleMetaStatus)
+	r.Post("/meta-leads/connect", h.handleMetaConnect)
+	r.Post("/meta-leads/pages/{pageId}/check", h.handleMetaCheck)
+	r.Delete("/meta-leads/pages/{pageId}", h.handleMetaDisconnect)
+	r.Put("/meta-leads/forms/{formId}", h.handleMetaForm)
 	r.Get("/whatsapp", h.handleWaStatus)
 	r.Post("/whatsapp/connect", h.handleWaConnect)
 	r.Post("/whatsapp/check", h.handleWaCheck)
@@ -295,6 +307,9 @@ func (h *Handler) PublicRoutes(r chi.Router) {
 	r.Post("/public/portal/{token}/upload", h.HandlePortalUpload)
 	r.Post("/public/portal/{token}/sign", h.HandlePortalSign)
 	r.Post("/public/whatsapp/webhook", h.HandleWaWebhook)
+	r.Get("/public/meta/webhook", h.HandleMetaWebhookVerify)
+	r.Post("/public/meta/webhook", h.HandleMetaWebhook)
+	r.Get("/public/meta/leads/callback", h.HandleMetaCallback)
 }
 
 func (h *Handler) workspace(ctx context.Context) (uuid.UUID, error) {
