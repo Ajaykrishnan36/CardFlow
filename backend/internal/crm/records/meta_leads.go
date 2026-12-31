@@ -465,6 +465,12 @@ func (h *Handler) metaSavePage(ctx context.Context, st *metaState, pageID, name,
 func (h *Handler) metaQueue(ctx context.Context, p *metaPage, leadgenID, formID, via string) bool {
 	tag, err := h.store.Pool.Exec(ctx, `INSERT INTO crm.meta_lead_events (leadgen_id, workspace_id, page_id, form_id, via) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		leadgenID, p.WS, p.PageID, formID, via)
+	if err == nil && tag.RowsAffected() == 1 {
+		return true
+	}
+	// A lead that couldn't be saved before (and ran out of automatic retries) gets another
+	// go when someone checks the Page, or when the catch-up check sees it again.
+	tag, err = h.store.Pool.Exec(ctx, `UPDATE crm.meta_lead_events SET status = 'new', tries = 0 WHERE leadgen_id = $1 AND workspace_id = $2 AND status = 'failed'`, leadgenID, p.WS)
 	return err == nil && tag.RowsAffected() == 1
 }
 
